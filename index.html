@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ドット放置クエスト</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DotGothic16&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- 城の中：行動タスク設定と装備 -->
+  <div id="castle" class="screen">
+    <header class="castle-header">
+      <h1>ドット放置クエスト <small>〜城の中〜</small></h1>
+      <div class="header-right">
+        <div id="records"></div>
+        <button id="last-death-btn" class="sub-btn hidden">前回倒れた時の原因とアドバイス</button>
+      </div>
+    </header>
+    <div id="report-modal" class="modal hidden">
+      <div class="modal-box">
+        <button class="close modal-close" title="閉じる">×</button>
+        <div id="report-body"></div>
+      </div>
+    </div>
+    <div id="message" class="message hidden"></div>
+
+    <main class="castle-main">
+      <section class="panel" id="rules-panel">
+        <h2>行動タスク <small>上ほど優先 ・ <span id="rule-count"></span></small></h2>
+        <p class="hint">上から順に条件を確認し、条件を満たして実行できる最初の行動を取ります。ターゲットは条件に当てはまる中で最も近い敵／アイテムです。</p>
+        <div id="rules"></div>
+        <div class="row-buttons">
+          <button id="add-rule">＋ タスクを追加</button>
+          <button id="reset-rules" class="sub-btn">初期設定に戻す</button>
+        </div>
+      </section>
+
+      <section class="panel" id="equip-panel">
+        <h2>装備 <small>城の中でのみ変更できます</small></h2>
+        <div class="hero-box">
+          <img id="hero-img" alt="勇者">
+          <div id="stats"></div>
+        </div>
+        <div id="equip-slots"></div>
+        <div id="pile-info" class="hidden"></div>
+      </section>
+
+      <div class="col">
+        <section class="panel" id="synth-panel">
+          <h2>鍛冶屋 <small>お金を払って武器・防具を合成</small></h2>
+          <div id="synth"></div>
+        </section>
+        <section class="panel" id="inv-panel">
+          <h2>所持品</h2>
+          <div class="tabs" id="inv-tabs">
+            <button data-f="all">すべて</button>
+            <button data-f="weapon">武器</button>
+            <button data-f="armor">防具</button>
+            <button data-f="tool">道具</button>
+          </div>
+          <div id="inventory"></div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="castle-footer">
+      <button id="sortie" class="big">城の外へ出撃する</button>
+      <button id="wipe" class="sub-btn danger small">データ初期化</button>
+    </footer>
+  </div>
+
+  <!-- 城の外：自動進行 -->
+  <div id="field" class="screen hidden">
+    <canvas id="game"></canvas>
+    <canvas id="fxc"></canvas>
+    <div id="hud">
+      <div id="hud-status" class="hud-box">
+        <div class="hp-bar"><div id="hp-fill"></div><span id="hp-text"></span></div>
+        <div id="hud-info"></div>
+        <div id="hud-effects"></div>
+        <div id="hud-tools"></div>
+      </div>
+      <div id="hud-map" class="hud-box">
+        <canvas id="minimap" width="256" height="256"></canvas>
+      </div>
+      <div id="hud-rules" class="hud-box"></div>
+      <div id="hud-log" class="hud-box"></div>
+      <div id="hud-controls" class="hud-box">
+        <button data-speed="0" title="一時停止">||</button>
+        <button data-speed="1">×1</button>
+        <button data-speed="2">×2</button>
+        <button data-speed="4">×4</button>
+        <button id="giveup" class="danger">あきらめる</button>
+      </div>
+    </div>
+    <div id="overlay" class="hidden"></div>
+  </div>
+
+  <script src="js/util.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/report.js"></script>
+  <script src="js/castle.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
