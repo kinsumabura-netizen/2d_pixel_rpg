@@ -6,22 +6,37 @@ const TIER_DARK = ['#6b4423', '#8a4c1e', '#5c636b', '#8a939e', '#aab4c0', '#b08a
 const WEAPON_PREFIX = ['木の', '銅の', '鉄の', '鋼の', '銀の', '黄金の', 'ミスリルの', '魔晶の', '竜牙の', '神々の'];
 const ARMOR_PREFIX = ['ぼろの', '丈夫な', '鉄縁の', '鋼の', '銀の', '黄金の', 'ミスリルの', '魔晶の', '竜鱗の', '神々の'];
 
+// traits: 武器・防具の種類ごとの特性
 const WEAPON_BASES = {
-  dagger: { name: '短剣', atk: 0.7, range: 10, speed: 2.2 },
-  sword: { name: '剣', atk: 1.0, range: 14, speed: 1.4 },
-  spear: { name: '槍', atk: 1.05, range: 26, speed: 1.0 },
-  axe: { name: '斧', atk: 1.6, range: 12, speed: 0.75 },
-  bow: { name: '弓', atk: 0.75, range: 80, speed: 0.9, proj: 'arrow' },
-  staff: { name: '杖', atk: 1.1, range: 62, speed: 0.7, proj: 'magic' },
+  dagger: { name: '短剣', atk: 0.7, range: 10, speed: 2.2, traits: ['crit'] },
+  sword: { name: '剣', atk: 1.0, range: 14, speed: 1.4, traits: ['parry'] },
+  spear: { name: '槍', atk: 1.05, range: 26, speed: 1.0, traits: ['knockback'] },
+  axe: { name: '斧', atk: 1.6, range: 12, speed: 0.75, traits: ['cleave'] },
+  bow: { name: '弓', atk: 0.75, range: 80, speed: 0.9, proj: 'arrow', traits: ['closeWeak'] },
+  staff: { name: '杖', atk: 1.1, range: 62, speed: 0.7, proj: 'magic', traits: ['magic', 'closeWeak'] },
+};
+
+const TRAIT_DEFS = {
+  crit: { name: '会心', desc: '25%の確率でダメージ2倍' },
+  parry: { name: '受け流し', desc: '20%の確率で近接攻撃を無効化' },
+  knockback: { name: 'ノックバック', desc: '攻撃した敵を押し返す' },
+  cleave: { name: '薙ぎ払い', desc: '狙った敵の周りの敵にも50%のダメージ' },
+  magic: { name: '魔法', desc: '敵の防御を無視する' },
+  closeWeak: { name: '近接に弱い', desc: 'すぐ近くに敵がいると攻撃速度が半分', bad: true },
+  nimble: { name: '身軽', desc: 'ねばねば・寒い・熱いによる速度低下が半分' },
+  mana: { name: '魔力', desc: '道具の回復量+30%' },
+  tough: { name: '丈夫', desc: '毒・ねばねばの蓄積が半分' },
+  arrowGuard: { name: '矢よけ', desc: '遠距離攻撃のダメージ−40%' },
+  heavy: { name: '重装', desc: '受けるダメージ−15%、ねばねばにならない' },
 };
 
 // ego: その防具に必ず付く特殊能力
 const ARMOR_BASES = {
-  cloth: { name: '布の服', hp: 0.6, def: 0.4, spd: 1.08, color: '#c9b79c', dark: '#8f7d62' },
-  robe: { name: 'ローブ', hp: 0.9, def: 0.5, spd: 1.12, color: '#4a5bd1', dark: '#2e3a8f' },
-  leather: { name: '革の鎧', hp: 1.0, def: 0.9, spd: 1.0, color: '#9a6236', dark: '#6b4423' },
-  chain: { name: '鎖かたびら', hp: 1.2, def: 1.2, spd: 0.93, metal: true },
-  plate: { name: '板金鎧', hp: 1.5, def: 1.7, spd: 0.82, metal: true },
+  cloth: { name: '布の服', hp: 0.6, def: 0.4, spd: 1.08, color: '#c9b79c', dark: '#8f7d62', traits: ['nimble'] },
+  robe: { name: 'ローブ', hp: 0.9, def: 0.5, spd: 1.12, color: '#4a5bd1', dark: '#2e3a8f', traits: ['mana'] },
+  leather: { name: '革の鎧', hp: 1.0, def: 0.9, spd: 1.0, color: '#9a6236', dark: '#6b4423', traits: ['tough'] },
+  chain: { name: '鎖かたびら', hp: 1.2, def: 1.2, spd: 0.93, metal: true, traits: ['arrowGuard'] },
+  plate: { name: '板金鎧', hp: 1.5, def: 1.7, spd: 0.82, metal: true, traits: ['heavy'] },
   fur: { name: '毛皮のコート', hp: 1.1, def: 0.8, spd: 0.95, color: '#a07850', dark: '#6b4a2b', trim: '#f4efe6', ego: 'coldRes' },
   flame: { name: '耐火のマント', hp: 0.9, def: 0.9, spd: 1.0, color: '#c83c3c', dark: '#8a2424', trim: '#ffd23f', ego: 'heatRes', robe: true },
 };
@@ -32,9 +47,17 @@ const EGO_DEFS = {
   heatRes: { name: '耐熱', desc: '「熱い」「熱中症」にならない', kind: 'armor', w: 3 },
   flee: { name: '逃げ足', desc: '近くに敵がいると移動速度+30%', kind: 'armor', w: 3 },
   regen: { name: '治癒', desc: '3秒ごとにHPを最大値の3%回復', kind: 'armor', w: 1 },
-  area: { name: '範囲攻撃', desc: '攻撃範囲内の敵全てに攻撃', kind: 'weapon', w: 1 },
+  double: { name: '連撃', desc: '15%の確率でもう一度攻撃', kind: 'weapon', w: 3 },
+  venom: { name: '毒の刃', desc: '攻撃した敵を5秒間毒にする（毎秒、攻撃力の20%のダメージ）', kind: 'weapon', w: 3 },
+  slow: { name: '鈍足', desc: '攻撃した敵の移動速度を3秒間40%下げる', kind: 'weapon', w: 3 },
 };
-const EGO_CHANCE = 0.15;
+
+// ティアが高いほどエゴが付きやすい（ティア1で11%、ティア10で38%）。2つ目以降はその半分ずつの確率で追加
+function egoChance(tier) { return 0.08 + 0.03 * tier; }
+const MAX_RANDOM_EGOS = 3;
+
+// 合成元のティアが高いほど合成の伸びが大きい（ティア1で×1.0、ティア10で×1.9）
+function synthTierMul(tier) { return 1 + 0.1 * (tier - 1); }
 
 const TOOL_DEFS = {
   herb: { name: '薬草', desc: 'HPを30回復', minLv: 1, use: 'heal', amount: 30, price: 4 },
@@ -64,12 +87,16 @@ function rollQuality() { return rand(0.85, 1.2); }
 function qualityMark(q) { return q >= 1.12 ? '★' : ''; }
 function round1(v) { return Math.round(v * 10) / 10; }
 
-function rollEgos(kind, base, allowRandom) {
+function rollEgos(kind, base, tier, allowRandom) {
   const egos = [];
   if (kind === 'armor' && ARMOR_BASES[base].ego) egos.push(ARMOR_BASES[base].ego);
-  if (allowRandom && Math.random() < EGO_CHANCE) {
+  if (!allowRandom) return egos;
+  let chance = egoChance(tier);
+  for (let n = 0; n < MAX_RANDOM_EGOS && Math.random() < chance; n++) {
     const pool = Object.keys(EGO_DEFS).filter(k => EGO_DEFS[k].kind === kind && !egos.includes(k));
-    if (pool.length) egos.push(weightedChoice(pool, k => EGO_DEFS[k].w));
+    if (!pool.length) break;
+    egos.push(weightedChoice(pool, k => EGO_DEFS[k].w));
+    chance /= 2;
   }
   return egos;
 }
@@ -82,7 +109,7 @@ function makeWeapon(base, tier, q = rollQuality(), allowEgo = true) {
     atk: Math.max(1, Math.round(6 * Math.pow(1.33, tier - 1) * b.atk * q)),
     range: Math.round(b.range * (1 + 0.02 * (tier - 1))),
     speed: Math.round(b.speed * (1 + 0.03 * (tier - 1)) * 100) / 100,
-    egos: rollEgos('weapon', base, allowEgo), synth: 0, locked: false,
+    egos: rollEgos('weapon', base, tier, allowEgo), synth: 0, locked: false,
   };
 }
 
@@ -94,7 +121,7 @@ function makeArmor(base, tier, q = rollQuality(), allowEgo = true) {
     hp: Math.round(20 * Math.pow(1.3, tier - 1) * b.hp * q),
     def: Math.max(1, Math.round(2 * Math.pow(1.36, tier - 1) * b.def * q)),
     spd: b.spd,
-    egos: rollEgos('armor', base, allowEgo), synth: 0, locked: false,
+    egos: rollEgos('armor', base, tier, allowEgo), synth: 0, locked: false,
   };
 }
 
@@ -125,10 +152,15 @@ function randomItem(lv, env) {
 }
 
 function itemEgos(it) { return it.egos || []; }
+
+function itemTraits(it) {
+  if (!it || it.kind === 'tool') return [];
+  return (it.kind === 'weapon' ? WEAPON_BASES : ARMOR_BASES)[it.base].traits || [];
+}
 function hasEgo(it, ego) { return !!it && itemEgos(it).includes(ego); }
 
 function itemStatText(it) {
-  if (it.kind === 'weapon') return `攻撃${round1(it.atk)} / 範囲${round1(it.range)} / 速度${it.speed}回/秒`;
+  if (it.kind === 'weapon') return `攻撃${round1(it.atk)} / 範囲${round1(it.range)} / 速度${Math.round(it.speed * 100) / 100}回/秒`;
   if (it.kind === 'armor') {
     const pct = round1((it.spd - 1) * 100);
     return `HP+${round1(it.hp)} / 防御${round1(it.def)} / 移動${pct >= 0 ? '+' : ''}${pct}%`;
@@ -157,17 +189,20 @@ function synthCost(base, mat) {
   return Math.round(15 * Math.pow(1.5, mat.tier - 1) * (1 + 0.2 * (base.synth || 0)));
 }
 
-// 素材の性能の10%を合成元に加算（エゴは引き継がない）
+// 攻撃・HP・防御は素材の10%を加算。射程・攻撃速度は合成元の基本値の2%、移動速度は+0.5%ずつ。
+// いずれも合成元のティア倍率が掛かる（エゴは引き継がない）
 function synthResult(base, mat) {
   const r = Object.assign({}, base);
+  const m = synthTierMul(base.tier);
   if (base.kind === 'weapon') {
-    r.atk = round1(base.atk + mat.atk * 0.1);
-    r.range = round1(base.range + mat.range * 0.1);
-    r.speed = Math.round((base.speed + mat.speed * 0.1) * 100) / 100;
+    const b = WEAPON_BASES[base.base];
+    r.atk = round1(base.atk + mat.atk * 0.1 * m);
+    r.range = round1(base.range + b.range * (1 + 0.02 * (base.tier - 1)) * 0.02 * m);
+    r.speed = Math.round((base.speed + b.speed * (1 + 0.03 * (base.tier - 1)) * 0.02 * m) * 1000) / 1000;
   } else {
-    r.hp = round1(base.hp + mat.hp * 0.1);
-    r.def = round1(base.def + mat.def * 0.1);
-    r.spd = Math.round((base.spd + (mat.spd - 1) * 0.1) * 1000) / 1000;
+    r.hp = round1(base.hp + mat.hp * 0.1 * m);
+    r.def = round1(base.def + mat.def * 0.1 * m);
+    r.spd = Math.round((base.spd + 0.005 * m) * 1000) / 1000;
   }
   r.synth = (base.synth || 0) + 1;
   return r;
@@ -240,13 +275,27 @@ const STATUS_DEFS = {
 // ---------- 行動タスク ----------
 const HP_STEPS = [10, 20, 30, 40, 50, 60, 70, 80, 90];
 
+// 数値で比べる条件。キーは `${type}_${le|ge}_${値}`（例：hp_le_50, steps_ge_100）
+const NUM_CONDS = {
+  hp: { name: 'HP', values: HP_STEPS, unit: '%', def: 50, label: (v, op) => `HPが${v}%${op === 'le' ? '以下' : '以上'}` },
+  gold: { name: '稼いだゴールド', values: [10, 20, 50, 100, 200, 500, 1000, 2000, 5000], unit: 'ゴールド', def: 100, label: (v, op) => `稼いだゴールドが${v}${op === 'le' ? '以下' : '以上'}` },
+  items: { name: '拾ったアイテム', values: [1, 2, 3, 5, 10, 15, 20, 30], unit: '個', def: 5, label: (v, op) => `拾ったアイテムが${v}個${op === 'le' ? '以下' : '以上'}` },
+  kills: { name: '倒した敵', values: [1, 3, 5, 10, 20, 30, 50, 100], unit: '体', def: 10, label: (v, op) => `倒した敵が${v}体${op === 'le' ? '以下' : '以上'}` },
+  steps: { name: '城から', values: [10, 20, 30, 50, 75, 100, 150, 200], unit: '歩', def: 50, within: true, label: (v, op) => `城から${v}歩${op === 'le' ? '以内' : '以上'}` },
+};
+
+function parseNumCond(key) {
+  const m = key.match(/^([a-z]+)_(le|ge)_(\d+)$/);
+  return m && NUM_CONDS[m[1]] ? { type: m[1], op: m[2], v: +m[3] } : null;
+}
+
 function condLabel(key) {
-  if (key.startsWith('hp_')) {
-    const [, op, v] = key.split('_');
-    return `HPが${v}%${op === 'le' ? '以下' : '以上'}`;
-  }
+  const n = parseNumCond(key);
+  if (n) return NUM_CONDS[n.type].label(n.v, n.op);
   return {
     inrange: '攻撃範囲内に敵',
+    inrange_item: '攻撃範囲内にアイテム',
+    inrange_any: '攻撃範囲内に敵かアイテム',
     see_enemy: '視界内に敵',
     see_item: '視界内にアイテム',
     see_any: '視界内に敵かアイテム',
@@ -255,8 +304,17 @@ function condLabel(key) {
   }[key] || key;
 }
 
+// 行動で指定できる方角（DIRS の16方位のうち8方位）
+const MOVE_DIRS = [0, 2, 4, 6, 8, 10, 12, 14];
+
+// A〜C は自由なパターン、R は帰城。出撃時は A から始まる
+const PATTERN_KEYS = ['A', 'B', 'C', 'R'];
+function patternName(k) { return k === 'R' ? '帰城' : `パターン${k}`; }
+function patternShort(k) { return k === 'R' ? '帰城' : k; }
+
 function actLabel(key) {
   if (key === 'castle') return '城に向かって進む';
+  if (key.startsWith('pat_')) return `${patternName(key.slice(4))}の行動を開始する`;
   if (key === 'pile') return '遺失物に向かって進む';
   if (key === 'move') return 'ターゲットに向かって進む';
   if (key === 'attack') return 'ターゲットを攻撃';
@@ -266,17 +324,22 @@ function actLabel(key) {
 }
 
 function condHasTarget(cond) {
-  return cond === 'inrange' || cond === 'see_enemy' || cond === 'see_item' || cond === 'see_any';
+  return cond.startsWith('inrange') || cond.startsWith('see_');
 }
 
 // 無意味な組み合わせなら理由を返す（グレーアウト＆実行時スキップ）
-// pileTaken: 出撃中に遺失物を拾ったか
-function ruleIssue(rule, equip, pileTaken) {
+// pileTaken: 出撃中に遺失物を拾ったか / pat: そのタスクが属するパターン
+function ruleIssue(rule, equip, pileTaken, pat) {
   const { cond, act } = rule;
+  if (act.startsWith('pat_')) {
+    const to = act.slice(4);
+    if (to === pat) return `${patternName(to)}の中なので、すでに開始済みです。この行は無視されます`;
+    if (!S.patterns[to].length) return `${patternName(to)}にタスクが無いため、この行は無視されます`;
+  }
   if ((act === 'move' || act === 'attack') && !condHasTarget(cond)) {
     return 'この条件にはターゲットが無いため、この行は無視されます';
   }
-  if (act === 'attack' && cond === 'see_item') {
+  if (act === 'attack' && (cond === 'see_item' || cond === 'inrange_item')) {
     return 'アイテムは攻撃できないため、この行は無視されます';
   }
   if (act === 'pile' && !S.pile) {
@@ -294,17 +357,31 @@ function ruleIssue(rule, equip, pileTaken) {
   return null;
 }
 
-function defaultRules() {
-  return [
-    { cond: 'hp_le_40', act: 'tool_0' },
-    { cond: 'hp_le_20', act: 'castle' },
-    { cond: 'pile_taken', act: 'castle' },
-    { cond: 'inrange', act: 'attack' },
-    { cond: 'see_enemy', act: 'move' },
-    { cond: 'see_item', act: 'move' },
-    { cond: 'always', act: 'pile' },
-    { cond: 'always', act: 'dir_4' },
-  ];
+function defaultRules(k) {
+  if (k === 'A') {
+    return [
+      { cond: 'hp_le_40', act: 'tool_0' },
+      { cond: 'hp_le_20', act: 'pat_R' },
+      { cond: 'pile_taken', act: 'pat_R' },
+      { cond: 'inrange', act: 'attack' },
+      { cond: 'see_enemy', act: 'move' },
+      { cond: 'see_item', act: 'move' },
+      { cond: 'always', act: 'pile' },
+      { cond: 'always', act: 'dir_4' },
+    ];
+  }
+  if (k === 'R') return [{ cond: 'always', act: 'castle' }];
+  return [];
+}
+
+function defaultPatterns() {
+  const p = {};
+  for (const k of PATTERN_KEYS) p[k] = defaultRules(k);
+  return p;
+}
+
+function allRules() {
+  return PATTERN_KEYS.flatMap(k => S.patterns[k]);
 }
 
 const MAX_RULES = 12;
@@ -317,9 +394,10 @@ function newSave() {
   S = {
     uid: 1,
     gold: 0,
-    rules: defaultRules(),
+    patterns: defaultPatterns(),
     equip: { weapon: null, armor: null, tools: [null, null, null, null, null] },
     inv: [],
+    storage: [],
     pile: null,
     stats: { sorties: 0, returns: 0, deaths: 0, kills: 0, maxLv: 1 },
     sortie: null,
@@ -335,21 +413,48 @@ function saveGame() {
 function loadGame() {
   try {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY));
-    if (s && Array.isArray(s.rules) && s.equip) {
+    if (s && (s.patterns || Array.isArray(s.rules)) && s.equip) {
       S = s;
       if (typeof S.gold !== 'number') S.gold = 0;
+      if (!Array.isArray(S.storage)) S.storage = [];
+      if (!S.patterns) {
+        // 旧データ：1つだったタスク一覧をパターンAへ移し、帰還は帰城パターンに任せる
+        S.patterns = defaultPatterns();
+        S.patterns.A = S.rules.map(r => r.act === 'castle' ? { cond: r.cond, act: 'pat_R' } : r);
+        delete S.rules;
+      }
+      // 廃止したエゴ（範囲攻撃など）を所持品・装備・遺失物から取り除く
+      const owned = [...S.inv, ...S.storage, S.equip.weapon, S.equip.armor, ...(S.pile ? S.pile.items : [])];
+      for (const it of owned) if (it && it.egos) it.egos = it.egos.filter(e => EGO_DEFS[e]);
+      // 廃止した中間の方角（北北東など）は時計回りに隣の8方位へ寄せる
+      for (const r of allRules()) {
+        if (r.act.startsWith('dir_') && +r.act.slice(4) % 2) r.act = `dir_${(+r.act.slice(4) + 1) % 16}`;
+      }
       return;
     }
   } catch (e) { /* 壊れたデータは作り直す */ }
   newSave();
 }
 
-function addToInventory(it) {
+// 道具は同じ種類どうしでまとめる
+function addToList(list, it) {
   if (it.kind === 'tool') {
-    const same = S.inv.find(x => x.kind === 'tool' && x.base === it.base);
+    const same = list.find(x => x.kind === 'tool' && x.base === it.base);
     if (same) { same.count += it.count; same.locked = same.locked || it.locked; return; }
   }
-  S.inv.push(it);
+  list.push(it);
+}
+
+function addToInventory(it) { addToList(S.inv, it); }
+
+// list から it を取り出す。道具は n 個だけ分けて取り出し、残りは list に残す
+function takeFromList(list, it, n) {
+  if (it.kind === 'tool' && n < it.count) {
+    it.count -= n;
+    return Object.assign({}, it, { uid: nextUid(), count: n });
+  }
+  list.splice(list.indexOf(it), 1);
+  return it;
 }
 
 function equippedList() {

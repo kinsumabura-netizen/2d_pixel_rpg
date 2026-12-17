@@ -31,10 +31,13 @@
       <section class="panel" id="rules-panel">
         <h2>行動タスク <small>上ほど優先 ・ <span id="rule-count"></span></small></h2>
         <p class="hint">上から順に条件を確認し、条件を満たして実行できる最初の行動を取ります。ターゲットは条件に当てはまる中で最も近い敵／アイテムです。</p>
+        <div id="pattern-tabs" class="tabs"></div>
+        <p id="pattern-hint" class="hint"></p>
         <div id="rules"></div>
         <div class="row-buttons">
           <button id="add-rule">＋ タスクを追加</button>
           <button id="reset-rules" class="sub-btn">初期設定に戻す</button>
+          <select id="copy-pattern"></select>
         </div>
       </section>
 
@@ -63,6 +66,16 @@
           </div>
           <div id="inventory"></div>
         </section>
+        <section class="panel" id="storage-panel">
+          <h2>倉庫 <small id="storage-count"></small></h2>
+          <div class="tabs" id="storage-tabs">
+            <button data-f="all">すべて</button>
+            <button data-f="weapon">武器</button>
+            <button data-f="armor">防具</button>
+            <button data-f="tool">道具</button>
+          </div>
+          <div id="storage"></div>
+        </section>
       </div>
     </main>
 
@@ -87,6 +100,10 @@
         <canvas id="minimap" width="256" height="256"></canvas>
       </div>
       <div id="hud-rules" class="hud-box"></div>
+      <div id="hud-taskbar" class="hud-box" title="タップでタスク一覧を開閉">
+        <div id="tb-current"></div>
+        <div id="tb-chips"></div>
+      </div>
       <div id="hud-log" class="hud-box"></div>
       <div id="hud-controls" class="hud-box">
         <button data-speed="0" title="一時停止">||</button>

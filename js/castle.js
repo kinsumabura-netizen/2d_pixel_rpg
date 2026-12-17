@@ -1,6 +1,7 @@
 'use strict';
 
 let invFilter = 'all';
+let storageFilter = 'all';
 let synthBaseUid = null;
 let synthMatUid = null;
 
@@ -54,29 +55,98 @@ function makeOption(value, label, selected) {
   return o;
 }
 
-function makeGroup(label, entries, selected) {
-  const g = document.createElement('optgroup');
-  g.label = label;
-  for (const [v, l] of entries) g.appendChild(makeOption(v, l, selected));
-  return g;
-}
-
-function condSelect(val) {
-  const s = el('select', 'cond');
-  s.appendChild(makeGroup('HP（以下）', HP_STEPS.map(v => [`hp_le_${v}`, condLabel(`hp_le_${v}`)]), val));
-  s.appendChild(makeGroup('HP（以上）', HP_STEPS.map(v => [`hp_ge_${v}`, condLabel(`hp_ge_${v}`)]), val));
-  s.appendChild(makeGroup('周囲', ['inrange', 'see_enemy', 'see_item', 'see_any'].map(k => [k, condLabel(k)]), val));
-  s.appendChild(makeGroup('その他', ['pile_taken', 'always'].map(k => [k, condLabel(k)]), val));
+function plainSelect(entries, val, onChange) {
+  const s = el('select');
+  for (const [v, l] of entries) s.appendChild(makeOption(v, l, val));
+  s.onchange = () => onChange(s.value);
   return s;
 }
 
-function actSelect(val) {
-  const s = el('select', 'act');
-  s.appendChild(makeGroup('移動', ['castle', 'pile', 'move'].map(k => [k, actLabel(k)]), val));
-  s.appendChild(makeGroup('方角に向かって進む', DIRS.map((_, i) => [`dir_${i}`, actLabel(`dir_${i}`)]), val));
-  s.appendChild(makeGroup('攻撃', [['attack', actLabel('attack')]], val));
-  s.appendChild(makeGroup('道具', S.equip.tools.map((t, i) => [`tool_${i}`, `${actLabel(`tool_${i}`)}（${t ? itemDisplayName(t) : '空き'}）`]), val));
-  return s;
+// 条件・行動のキー（hp_le_50 / dir_4 など）を、種類＋詳細の選択欄に分けて編集する
+const COND_TYPES = [
+  ['hp', 'HP'], ['inrange', '攻撃範囲内に'], ['see', '視界内に'],
+  ['gold', '稼いだゴールド'], ['items', '拾ったアイテム'], ['kills', '倒した敵'], ['steps', '城から'],
+  ['pile_taken', '遺失物を拾った'], ['always', '無条件'],
+];
+const TARGET_KINDS = [['enemy', '敵'], ['item', 'アイテム'], ['any', '敵かアイテム']];
+const ACT_TYPES = [
+  ['castle', '城に向かって進む'], ['pile', '遺失物に向かって進む'], ['move', 'ターゲットに向かって進む'],
+  ['attack', 'ターゲットを攻撃'], ['dir', '方角へ進む'], ['tool', '道具を使用'], ['pat', 'パターンを開始'],
+];
+
+function parseCond(key) {
+  const n = parseNumCond(key);
+  if (n) return n;
+  if (key.startsWith('inrange')) return { type: 'inrange', what: key === 'inrange' ? 'enemy' : key.slice(8) };
+  if (key.startsWith('see_')) return { type: 'see', what: key.slice(4) };
+  return { type: key };
+}
+
+function composeCond(p) {
+  const num = NUM_CONDS[p.type];
+  if (num) return `${p.type}_${p.op || (p.type === 'hp' ? 'le' : 'ge')}_${num.values.includes(+p.v) ? p.v : num.def}`;
+  if (p.type === 'inrange') return !p.what || p.what === 'enemy' ? 'inrange' : `inrange_${p.what}`;
+  if (p.type === 'see') return `see_${p.what || 'enemy'}`;
+  return p.type;
+}
+
+function condEditor(rule) {
+  const p = parseCond(rule.cond);
+  const set = patch => { rule.cond = composeCond(Object.assign({}, p, patch)); commitRules(); };
+  const box = el('div', 'rule-part');
+  box.appendChild(plainSelect(COND_TYPES, p.type, type => set({ type, v: null })));
+  const num = NUM_CONDS[p.type];
+  if (num) {
+    box.appendChild(plainSelect(num.values.map(v => [String(v), `${v}${num.unit}`]), String(p.v), v => set({ v })));
+    box.appendChild(plainSelect([['le', num.within ? '以内' : '以下'], ['ge', '以上']], p.op, op => set({ op })));
+  }
+  if (p.type === 'inrange' || p.type === 'see') box.appendChild(plainSelect(TARGET_KINDS, p.what, what => set({ what })));
+  return box;
+}
+
+function parseAct(key) {
+  const m = key.match(/^(dir|tool|pat)_(.+)$/);
+  return m ? { type: m[1], arg: m[2] } : { type: key };
+}
+
+function actArgEntries(type) {
+  if (type === 'dir') return MOVE_DIRS.map(i => [String(i), DIRS[i]]);
+  if (type === 'tool') return S.equip.tools.map((t, i) => [String(i), `${i + 1}：${t ? itemDisplayName(t) : '空き'}`]);
+  if (type === 'pat') return PATTERN_KEYS.map(k => [k, patternName(k)]);
+  return null;
+}
+
+function actEditor(rule, pat) {
+  const p = parseAct(rule.act);
+  const box = el('div', 'rule-part');
+  box.appendChild(plainSelect(ACT_TYPES, p.type, type => {
+    const args = actArgEntries(type);
+    const arg = type === 'pat' ? PATTERN_KEYS.find(k => k !== pat) : args && args[0][0];
+    rule.act = args ? `${type}_${arg}` : type;
+    commitRules();
+  }));
+  const args = actArgEntries(p.type);
+  if (args) box.appendChild(plainSelect(args, p.arg, arg => { rule.act = `${p.type}_${arg}`; commitRules(); }));
+  return box;
+}
+
+function closeRuleMenu() {
+  document.querySelectorAll('.rule-menu').forEach(m => m.remove());
+}
+document.addEventListener('click', closeRuleMenu);
+
+function openRuleMenu(anchor, entries) {
+  const wasOpen = anchor.querySelector('.rule-menu');
+  closeRuleMenu();
+  if (wasOpen) return;
+  const menu = el('div', 'rule-menu');
+  for (const [label, fn, disabled] of entries) {
+    const b = el('button', '', label);
+    b.disabled = !!disabled;
+    b.onclick = e => { e.stopPropagation(); closeRuleMenu(); fn(); };
+    menu.appendChild(b);
+  }
+  anchor.appendChild(menu);
 }
 
 function smallBtn(label, title, onClick, disabled) {
@@ -92,32 +162,95 @@ function commitRules() {
   renderRules();
 }
 
+let editPattern = 'A';
+
+const PATTERN_HINTS = {
+  A: '出撃するとパターンAから行動を始めます。「パターン○の行動を開始する」を実行すると、別のパターンに切り替わり、さらに別のパターンへ切り替えるまでそのパターンのタスクを続けます。',
+  B: 'パターンAなどから「パターンBの行動を開始する」で切り替わります。',
+  C: 'パターンAなどから「パターンCの行動を開始する」で切り替わります。',
+  R: '「帰城の行動を開始する」で切り替わる、帰り道専用のタスクです。一度切り替わると、HPが回復しても帰城の行動を続けます。',
+};
+
+function renderPatternTabs() {
+  const tabs = $('#pattern-tabs');
+  tabs.innerHTML = '';
+  for (const k of PATTERN_KEYS) {
+    const b = el('button', k === editPattern ? 'on' : '', `${patternName(k)}（${S.patterns[k].length}）`);
+    b.onclick = () => { editPattern = k; renderRules(); };
+    tabs.appendChild(b);
+  }
+  $('#pattern-hint').textContent = PATTERN_HINTS[editPattern];
+}
+
+function addRule() {
+  const list = S.patterns[editPattern];
+  if (list.length >= MAX_RULES) return;
+  list.push({ cond: 'always', act: 'dir_0' });
+  commitRules();
+}
+
+function resetRules() {
+  if (!confirm(`${patternName(editPattern)}の行動タスクを初期設定に戻しますか？`)) return;
+  S.patterns[editPattern] = defaultRules(editPattern);
+  commitRules();
+}
+
 function renderRules() {
+  renderPatternTabs();
   const box = $('#rules');
   box.innerHTML = '';
-  S.rules.forEach((r, i) => {
-    const issue = ruleIssue(r, S.equip, false);
+  const pat = editPattern;
+  const list = S.patterns[pat];
+  if (!list.length) box.appendChild(el('div', 'muted', 'タスクがありません。「＋ タスクを追加」で追加してください。'));
+  list.forEach((r, i) => {
+    const issue = ruleIssue(r, S.equip, false, pat);
     const row = el('div', 'rule' + (issue ? ' invalid' : ''));
     const main = el('div', 'rule-main');
     main.appendChild(el('span', 'num', String(i + 1)));
-    const cs = condSelect(r.cond);
-    cs.onchange = () => { r.cond = cs.value; commitRules(); };
-    const as = actSelect(r.act);
-    as.onchange = () => { r.act = as.value; commitRules(); };
-    main.appendChild(cs);
+    main.appendChild(condEditor(r));
     main.appendChild(el('span', 'arrow', '→'));
-    main.appendChild(as);
+    main.appendChild(actEditor(r, pat));
     const btns = el('div', 'rule-btns');
-    btns.appendChild(smallBtn('▲', '優先度を上げる', () => { [S.rules[i - 1], S.rules[i]] = [S.rules[i], S.rules[i - 1]]; commitRules(); }, i === 0));
-    btns.appendChild(smallBtn('▼', '優先度を下げる', () => { [S.rules[i + 1], S.rules[i]] = [S.rules[i], S.rules[i + 1]]; commitRules(); }, i === S.rules.length - 1));
-    btns.appendChild(smallBtn('✕', '削除', () => { S.rules.splice(i, 1); commitRules(); }, S.rules.length <= 1));
+    if (issue) {
+      const warn = smallBtn('⚠', issue, () => row.classList.toggle('show-warn'));
+      warn.classList.add('warn-btn');
+      btns.appendChild(warn);
+    }
+    btns.appendChild(smallBtn('⋮', '並べ替え・複製・削除', e => {
+      e.stopPropagation();
+      openRuleMenu(btns, [
+        ['▲ 上へ', () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; commitRules(); }, i === 0],
+        ['▼ 下へ', () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; commitRules(); }, i === list.length - 1],
+        ['複製', () => { list.splice(i + 1, 0, Object.assign({}, r)); commitRules(); }, list.length >= MAX_RULES],
+        ['✕ 削除', () => { list.splice(i, 1); commitRules(); }, pat === 'A' && list.length <= 1],
+      ]);
+    }));
     main.appendChild(btns);
     row.appendChild(main);
     if (issue) row.appendChild(el('div', 'rule-warn', escapeHtml(issue)));
     box.appendChild(row);
   });
-  $('#add-rule').disabled = S.rules.length >= MAX_RULES;
-  $('#rule-count').textContent = `${S.rules.length} / ${MAX_RULES}`;
+  $('#add-rule').disabled = list.length >= MAX_RULES;
+  $('#rule-count').textContent = `${list.length} / ${MAX_RULES}`;
+  renderCopySelect();
+}
+
+function renderCopySelect() {
+  const s = $('#copy-pattern');
+  s.innerHTML = '';
+  s.appendChild(makeOption('', `${patternName(editPattern)}をコピー…`, ''));
+  for (const k of PATTERN_KEYS) {
+    if (k !== editPattern) s.appendChild(makeOption(k, `→ ${patternName(k)}へ上書きコピー`, ''));
+  }
+  s.disabled = !S.patterns[editPattern].length;
+  s.onchange = () => {
+    const to = s.value;
+    if (!to) return;
+    if (!confirm(`${patternName(editPattern)}の内容で、${patternName(to)}を上書きしますか？`)) { s.value = ''; return; }
+    S.patterns[to] = S.patterns[editPattern].map(r => Object.assign({}, r));
+    editPattern = to;
+    commitRules();
+  };
 }
 
 // ---------- アイテム表示の共通部品 ----------
@@ -132,8 +265,17 @@ function egoHtml(it) {
   return `<div class="egos">${egos.map(e => `<span class="ego" title="${escapeHtml(EGO_DEFS[e].desc)}">${escapeHtml(EGO_DEFS[e].name)}</span>`).join('')}</div>`;
 }
 
+function traitHtml(it) {
+  const traits = itemTraits(it);
+  if (!traits.length) return '';
+  return `<div class="traits">${traits.map(t => {
+    const d = TRAIT_DEFS[t];
+    return `<span class="trait${d.bad ? ' bad' : ''}" title="${escapeHtml(d.desc)}">${escapeHtml(d.name)}：${escapeHtml(d.desc)}</span>`;
+  }).join('')}</div>`;
+}
+
 function itemBodyHtml(it) {
-  return `<div class="name">${itemNameHtml(it)}</div><div class="sub">${escapeHtml(itemStatText(it))}</div>${egoHtml(it)}`;
+  return `<div class="name">${itemNameHtml(it)}</div><div class="sub">${escapeHtml(itemStatText(it))}</div>${traitHtml(it)}${egoHtml(it)}`;
 }
 
 function lockBtn(it) {
@@ -216,12 +358,13 @@ function synthBaseCandidates() {
 
 function synthPreviewHtml(base, mat) {
   const r = synthResult(base, mat);
-  const row = (label, a, b, suffix = '') => {
-    const diff = round1(b - a);
-    return `<div>${label} ${round1(a)}${suffix} → <b>${round1(b)}${suffix}</b>${diff ? ` <span class="up">(+${diff})</span>` : ''}</div>`;
+  const row = (label, a, b, suffix = '', digits = 1) => {
+    const k = Math.pow(10, digits), rd = v => Math.round(v * k) / k;
+    const diff = rd(b - a);
+    return `<div>${label} ${rd(a)}${suffix} → <b>${rd(b)}${suffix}</b>${diff ? ` <span class="up">(+${diff})</span>` : ''}</div>`;
   };
   if (base.kind === 'weapon') {
-    return row('攻撃', base.atk, r.atk) + row('範囲', base.range, r.range) + row('速度', base.speed, r.speed, '回/秒');
+    return row('攻撃', base.atk, r.atk) + row('範囲', base.range, r.range) + row('速度', base.speed, r.speed, '回/秒', 2);
   }
   return row('HP+', base.hp, r.hp) + row('防御', base.def, r.def) + row('移動', (base.spd - 1) * 100, (r.spd - 1) * 100, '%');
 }
@@ -279,7 +422,7 @@ function renderSynth() {
   } else if (base && !matCount) {
     prev.innerHTML = '<div class="muted">素材にできる同じ種類の装備が所持品にありません。</div>';
   } else {
-    prev.innerHTML = '<div class="muted">素材の性能の10%が合成元に加算されます（同じ種類の装備どうしのみ）。</div>';
+    prev.innerHTML = '<div class="muted">攻撃・HP・防御は素材の10%が加算されます。射程・攻撃速度は合成元の基本値の2%、移動速度は+0.5%ずつ伸びます。合成元のティアが高いほど伸びが大きくなります（ティア1で等倍、ティア10で1.9倍）。武器は武器、防具は防具どうしのみ合成できます。</div>';
   }
   box.appendChild(prev);
 }
@@ -314,41 +457,73 @@ function diffHtml(it) {
   return parts.length ? `<div class="diff">装備中と比較：${parts.join(' ')}</div>` : '';
 }
 
-function equipItem(it, toolSlot) {
-  const idx = S.inv.indexOf(it);
-  if (idx < 0) return;
+function equipItem(it, toolSlot, n) {
+  if (S.inv.indexOf(it) < 0) return;
   if (it.kind === 'weapon' || it.kind === 'armor') {
-    S.inv.splice(idx, 1);
+    S.inv.splice(S.inv.indexOf(it), 1);
     const cur = S.equip[it.kind];
     if (cur) addToInventory(cur);
     S.equip[it.kind] = it;
   } else {
     const cur = S.equip.tools[toolSlot];
-    S.inv.splice(idx, 1);
-    if (cur && cur.base === it.base) {
-      cur.count += it.count;
-      cur.locked = cur.locked || it.locked;
+    const part = takeFromList(S.inv, it, n);
+    if (cur && cur.base === part.base) {
+      cur.count += part.count;
+      cur.locked = cur.locked || part.locked;
     } else {
       if (cur) addToInventory(cur);
-      S.equip.tools[toolSlot] = it;
+      S.equip.tools[toolSlot] = part;
     }
   }
   commitItems();
 }
 
-function sellItem(it) {
+function sellItem(it, n) {
   if (it.locked) return;
-  const price = sellPrice(it);
   if (it.kind === 'tool') {
-    it.count--;
-    if (it.count <= 0) S.inv.splice(S.inv.indexOf(it), 1);
+    const total = sellPrice(it) * n;
+    if (n > 1 && !confirm(`${it.name}を${n}個、${total}ゴールドで売却しますか？`)) return;
+    takeFromList(S.inv, it, n);
+    S.gold += total;
   } else {
+    const price = sellPrice(it);
     if (!confirm(`${itemDisplayName(it)}を${price}ゴールドで売却しますか？`)) return;
     S.inv.splice(S.inv.indexOf(it), 1);
     if (synthBaseUid === it.uid) synthBaseUid = null;
+    S.gold += price;
   }
-  S.gold += price;
   commitItems();
+}
+
+function storeItem(it, n) {
+  if (synthBaseUid === it.uid) synthBaseUid = null;
+  addToList(S.storage, takeFromList(S.inv, it, n));
+  commitItems();
+}
+
+function retrieveItem(it, n) {
+  addToInventory(takeFromList(S.storage, it, n));
+  commitItems();
+}
+
+// 道具の個数入力欄。get() で 1〜所持数に収めた値を返す
+function qtyInput(it, onChange) {
+  const wrap = el('label', 'qty');
+  const input = el('input');
+  input.type = 'number';
+  input.min = 1;
+  input.max = it.count;
+  input.value = it.count;
+  input.oninput = () => onChange && onChange();
+  wrap.appendChild(input);
+  wrap.appendChild(el('span', '', `/${it.count}個`));
+  return { el: wrap, get: () => clamp(Math.floor(+input.value) || 1, 1, it.count) };
+}
+
+function sortItems(list, filter) {
+  return list
+    .filter(it => filter === 'all' || it.kind === filter)
+    .sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (b.tier || 0) - (a.tier || 0) || a.name.localeCompare(b.name, 'ja'));
 }
 
 function defaultToolSlot(it) {
@@ -362,33 +537,66 @@ function renderInventory() {
   const box = $('#inventory');
   box.innerHTML = '';
   document.querySelectorAll('#inv-tabs button').forEach(b => b.classList.toggle('on', b.dataset.f === invFilter));
-  const list = S.inv
-    .filter(it => invFilter === 'all' || it.kind === invFilter)
-    .sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (b.tier || 0) - (a.tier || 0) || a.name.localeCompare(b.name, 'ja'));
+  const list = sortItems(S.inv, invFilter);
   if (!list.length) {
     box.appendChild(el('p', 'muted', '所持品はありません。城の外で拾ったアイテムは、無事に城へ帰還すると持ち帰れます。'));
-    return;
   }
   for (const it of list) {
     const row = el('div', 'inv-item');
     row.innerHTML = `<div class="icon-box"><img src="${iconUrl(it)}" alt=""></div><div class="slot-body">${itemBodyHtml(it)}${diffHtml(it)}</div>`;
     const btns = el('div', 'inv-btns wrap');
+    const isTool = it.kind === 'tool';
+    const sb = el('button', 'sub-btn sell');
+    const sellLabel = () => { sb.textContent = `売却 ${sellPrice(it) * (qty ? qty.get() : 1)}ゴールド`; };
+    const qty = isTool ? qtyInput(it, sellLabel) : null;
+    const n = () => (qty ? qty.get() : 1);
+    if (qty) btns.appendChild(qty.el);
     let slotSel = null;
-    if (it.kind === 'tool') {
+    if (isTool) {
       slotSel = el('select', 'slot-sel');
       const def = defaultToolSlot(it);
       S.equip.tools.forEach((t, i) => slotSel.appendChild(makeOption(String(i), `道具${i + 1}へ${t ? (t.base === it.base ? '（追加）' : '（入替）') : ''}`, String(def))));
       btns.appendChild(slotSel);
     }
     const eb = el('button', 'sub-btn primary', '装備');
-    eb.onclick = () => equipItem(it, slotSel ? +slotSel.value : 0);
+    eb.onclick = () => equipItem(it, slotSel ? +slotSel.value : 0, n());
     btns.appendChild(eb);
     btns.appendChild(lockBtn(it));
-    const sb = el('button', 'sub-btn sell', `売却 ${sellPrice(it)}ゴールド${it.kind === 'tool' ? '/個' : ''}`);
+    const wb = el('button', 'sub-btn', '倉庫へ');
+    wb.title = '倉庫にしまいます（倉庫の中のアイテムは装備・売却・合成に使えません）';
+    wb.onclick = () => storeItem(it, n());
+    btns.appendChild(wb);
+    sellLabel();
     sb.disabled = !!it.locked;
     if (it.locked) sb.title = 'ロック中のため売却できません';
-    sb.onclick = () => sellItem(it);
+    sb.onclick = () => sellItem(it, n());
     btns.appendChild(sb);
+    row.appendChild(btns);
+    box.appendChild(row);
+  }
+  renderStorage();
+}
+
+function renderStorage() {
+  const box = $('#storage');
+  box.innerHTML = '';
+  document.querySelectorAll('#storage-tabs button').forEach(b => b.classList.toggle('on', b.dataset.f === storageFilter));
+  $('#storage-count').textContent = `${S.storage.length}種類`;
+  const list = sortItems(S.storage, storageFilter);
+  if (!list.length) {
+    box.appendChild(el('p', 'muted', '倉庫は空です。所持品の「倉庫へ」でしまえます。'));
+    return;
+  }
+  for (const it of list) {
+    const row = el('div', 'inv-item');
+    row.innerHTML = `<div class="icon-box"><img src="${iconUrl(it)}" alt=""></div><div class="slot-body">${itemBodyHtml(it)}</div>`;
+    const btns = el('div', 'inv-btns wrap');
+    const qty = it.kind === 'tool' ? qtyInput(it) : null;
+    if (qty) btns.appendChild(qty.el);
+    btns.appendChild(lockBtn(it));
+    const rb = el('button', 'sub-btn primary', '取り出す');
+    rb.onclick = () => retrieveItem(it, qty ? qty.get() : 1);
+    btns.appendChild(rb);
     row.appendChild(btns);
     box.appendChild(row);
   }

@@ -27,7 +27,7 @@ function buildDeathReport() {
 
   const chasing = G.enemies.filter(e => !e.dead && e.chasing).length;
   const maxEnemyLv = Math.max(info.lv, ...recent.filter(h => h.lv).map(h => h.lv));
-  const active = S.rules[G.activeRule];
+  const active = S.patterns[G.pattern][G.activeRule];
 
   const ctx = { st, s, eq, last, info, steps, recent, total, chasing, maxEnemyLv, active };
   return {
@@ -37,7 +37,7 @@ function buildDeathReport() {
     statuses: Object.keys(STATUS_DEFS).filter(k => s[k] >= 1).map(k => `${STATUS_DEFS[k].name} ${Math.floor(s[k])}`),
     speed: Math.round(G.speedMul * 100),
     chasing,
-    activeRule: active ? `${condLabel(active.cond)} → ${actLabel(active.act)}` : 'なし（待機中）',
+    activeRule: `${patternName(G.pattern)}：` + (active ? `${condLabel(active.cond)} → ${actLabel(active.act)}` : 'なし（待機中）'),
     weapon: eq.weapon ? itemDisplayName(eq.weapon) : 'なし（素手）',
     armor: eq.armor ? itemDisplayName(eq.armor) : 'なし',
     advice: buildAdvice(ctx),
@@ -54,7 +54,7 @@ function buildAdvice(c) {
     const slot = toolSlotOf(d => d.use === 'cure');
     if (slot < 0) {
       adv.push('毒のダメージが大きかったようです。「万能薬」を道具欄に入れて使うタスクを設定しましょう。紫色のLv表示の敵は毒攻撃をしてきます。');
-    } else if (!S.rules.some(r => r.act === `tool_${slot}`)) {
+    } else if (!allRules().some(r => r.act === `tool_${slot}`)) {
       adv.push(`毒のダメージが大きかったようです。道具${slot + 1}に万能薬があるのに、使うタスクがありません。「HPが50%以下 → 道具${slot + 1}を使用」のように設定しましょう。`);
     } else {
       adv.push(`毒のダメージが大きかったようです。万能薬（道具${slot + 1}）を使うタスクのHP条件を上げるか、優先度を上げて早めに使いましょう。`);
@@ -82,19 +82,26 @@ function buildAdvice(c) {
       adv.push(`Lv${maxEnemyLv}の敵に対して装備が弱めです（武器ティア${eq.weapon.tier}・防具ティア${eq.armor.tier}）。手前のエリアで装備を集めるか、鍛冶屋で合成して強化しましょう。`);
     }
   }
+  if (eq.weapon && itemTraits(eq.weapon).includes('closeWeak') && chasing >= 2) {
+    adv.push('弓・杖は、すぐ近くに敵がいると攻撃速度が半分になります。近づかれる前に倒すか、近接戦が多い場所では剣や槍に持ち替えましょう。');
+  }
   if (chasing >= 3) {
-    adv.push(`倒れた時に${chasing}体の敵に追われていました。囲まれると危険です。「範囲攻撃」の武器が有効なほか、HPが減ったら早めに城へ戻りましょう。`);
+    adv.push(`倒れた時に${chasing}体の敵に追われていました。囲まれると危険です。周りの敵も巻き込める「斧」が有効なほか、HPが減ったら早めに城へ戻りましょう。`);
   }
 
-  const retreat = S.rules.findIndex(r => r.act === 'castle' && r.cond.startsWith('hp_le_'));
-  const firstFight = S.rules.findIndex(r => (r.act === 'attack' || r.act === 'move') && !ruleIssue(r, eq, true));
+  // 帰還の判定は出撃時のパターンAで行う
+  const startRules = S.patterns.A;
+  const isRetreat = act => act === 'castle' ||
+    (act.startsWith('pat_') && act !== 'pat_A' && S.patterns[act.slice(4)].some(r => r.act === 'castle'));
+  const retreat = startRules.findIndex(r => isRetreat(r.act) && r.cond.startsWith('hp_le_'));
+  const firstFight = startRules.findIndex(r => (r.act === 'attack' || r.act === 'move') && !ruleIssue(r, eq, true, 'A'));
   if (retreat < 0) {
-    adv.push('HPが減った時に城へ戻るタスクがありません。「HPが30%以下 → 城に向かって進む」を上の方に追加しましょう。');
+    adv.push('HPが減った時に城へ戻るタスクがありません。パターンAの上の方に「HPが30%以下 → 帰城の行動を開始する」を追加しましょう。');
   } else {
-    const rr = S.rules[retreat];
+    const rr = startRules[retreat];
     const th = +rr.cond.split('_')[2];
     if (firstFight >= 0 && retreat > firstFight) {
-      adv.push(`「${condLabel(rr.cond)} → 城に向かって進む」が戦闘のタスクより下にあるため、敵がいると帰還より戦闘が優先されます。▲ボタンで上に移動しましょう。`);
+      adv.push(`パターンAの「${condLabel(rr.cond)} → ${actLabel(rr.act)}」が戦闘のタスクより下にあるため、敵がいると帰還より戦闘が優先されます。▲ボタンで上に移動しましょう。`);
     }
     const wasRetreating = active && active.act === 'castle';
     if ((wasRetreating && steps > 30) || (steps > 60 && th < 50)) {
@@ -105,7 +112,7 @@ function buildAdvice(c) {
   const healSlot = toolSlotOf(d => d.use === 'heal' || d.use === 'healPct');
   if (healSlot < 0) {
     adv.push('倒れた時、回復の道具が道具欄に残っていませんでした。薬草や回復薬を多めに持って行き、「HPが40%以下 → 道具nを使用」を設定しましょう。');
-  } else if (!S.rules.some(r => r.act === `tool_${healSlot}`)) {
+  } else if (!allRules().some(r => r.act === `tool_${healSlot}`)) {
     adv.push(`道具${healSlot + 1}に回復の道具があるのに、使うタスクがありません。「HPが40%以下 → 道具${healSlot + 1}を使用」を設定しましょう。`);
   }
   if (maxEnemyLv >= 5 && toolSlotOf(d => d.use === 'passive') < 0) {

@@ -41,16 +41,8 @@ function init() {
   $('#last-death-btn').onclick = () => showDeathReport(S.lastDeath);
   $('#report-modal .modal-close').onclick = hideDeathReport;
   $('#report-modal').onclick = e => { if (e.target.id === 'report-modal') hideDeathReport(); };
-  $('#add-rule').onclick = () => {
-    if (S.rules.length >= MAX_RULES) return;
-    S.rules.push({ cond: 'always', act: 'dir_0' });
-    commitRules();
-  };
-  $('#reset-rules').onclick = () => {
-    if (!confirm('行動タスクを初期設定に戻しますか？')) return;
-    S.rules = defaultRules();
-    commitRules();
-  };
+  $('#add-rule').onclick = addRule;
+  $('#reset-rules').onclick = resetRules;
   $('#wipe').onclick = () => {
     if (!confirm('すべてのデータ（装備・所持品・記録）を消去して最初からやり直しますか？')) return;
     newSave();
@@ -60,12 +52,21 @@ function init() {
   document.querySelectorAll('#inv-tabs button').forEach(b => {
     b.onclick = () => { invFilter = b.dataset.f; renderInventory(); };
   });
+  document.querySelectorAll('#storage-tabs button').forEach(b => {
+    b.onclick = () => { storageFilter = b.dataset.f; renderStorage(); };
+  });
   document.querySelectorAll('#hud-controls [data-speed]').forEach(b => {
     b.onclick = () => {
       gameSpeed = +b.dataset.speed;
       document.querySelectorAll('#hud-controls [data-speed]').forEach(x => x.classList.toggle('on', x === b));
     };
   });
+  const toggleRules = () => {
+    $('#hud').classList.toggle('rules-open');
+    if (G) G.hudDirty = true;
+  };
+  $('#hud-taskbar').onclick = toggleRules;
+  $('#hud-rules').onclick = () => { if ($('#hud').classList.contains('rules-open')) toggleRules(); };
   $('#giveup').onclick = () => {
     if (!G || G.ending) return;
     if (!confirm('あきらめて城に戻りますか？\n倒れた扱いになり、装備はこの場所に落とし、拾ったアイテムは失われます。')) return;

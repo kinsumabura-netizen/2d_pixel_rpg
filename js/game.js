@@ -29,7 +29,10 @@ function computeStats(eq) {
     heatRes: hasEgo(a, 'heatRes'),
     flee: hasEgo(a, 'flee'),
     regen: hasEgo(a, 'regen'),
-    area: hasEgo(w, 'area'),
+    double: hasEgo(w, 'double'),
+    venom: hasEgo(w, 'venom'),
+    slow: hasEgo(w, 'slow'),
+    trait: Object.fromEntries([...itemTraits(w), ...itemTraits(a)].map(t => [t, true])),
   };
 }
 
@@ -49,7 +52,7 @@ function startSortie() {
     armorColor: armorColorOf(S.equip.armor),
     player: { x: CASTLE_X, y: CASTLE_Y + 30, hp: st.maxHp, face: 1, anim: 0, atkCd: 0, toolCd: 0, moving: false, swing: 0, flash: 0 },
     enemies: [], items: [], fx: [], texts: [], log: [], bag: [],
-    left: false, activeRule: -1, target: null, time: 0,
+    left: false, pattern: 'A', activeRule: -1, target: null, time: 0,
     spawnT: 0, zoneT: 0, zoneLv: 1, maxLv: 1, kills: 0, saveT: 3, hudT: 0,
     hudDirty: true, logDirty: true, ending: null,
     gold: 0, status: newStatus(), tickT: 1, regenT: 3, pileTaken: false,
@@ -197,7 +200,8 @@ function updatePlayer(dt) {
   for (const it of G.items) it._d = wdist(p.x, p.y, it.x, it.y);
 
   const s = G.status, st = G.st;
-  let mul = Math.max(0.2, (1 - s.sticky / 125) * (1 - s.cold / 125) * (1 - s.hot / 125));
+  const slowDiv = st.trait.nimble ? 250 : 125;
+  let mul = Math.max(0.2, (1 - s.sticky / slowDiv) * (1 - s.cold / slowDiv) * (1 - s.hot / slowDiv));
   if (st.flee && G.enemies.some(e => !e.dead && e._d < 70)) mul *= 1.3;
   G.speedMul = mul;
   G.curSpeed = st.speed * mul;
@@ -205,11 +209,21 @@ function updatePlayer(dt) {
   p.moving = false;
   G.target = null;
   let active = -1;
-  for (let i = 0; i < S.rules.length; i++) {
-    const rule = S.rules[i];
-    if (ruleIssue(rule, S.equip, G.pileTaken)) continue;
+  // 同じフレーム内で一度通ったパターンへは戻らない（A→B→A… の無限切替を防ぐ）
+  const visited = new Set([G.pattern]);
+  for (let i = 0; i < S.patterns[G.pattern].length; i++) {
+    const rule = S.patterns[G.pattern][i];
+    if (ruleIssue(rule, S.equip, G.pileTaken, G.pattern)) continue;
     const c = evalCond(rule.cond);
     if (!c) continue;
+    if (rule.act.startsWith('pat_')) {
+      const to = rule.act.slice(4);
+      if (visited.has(to)) continue;
+      visited.add(to);
+      switchPattern(to);
+      i = -1;
+      continue;
+    }
     if (doAction(rule.act, c.target, dt)) { active = i; break; }
   }
   if (G.ending) return;
@@ -226,19 +240,35 @@ function updatePlayer(dt) {
   if (G.left && dc < CASTLE_ENTER) endSortie('return');
 }
 
+function switchPattern(to) {
+  G.pattern = to;
+  G.activeRule = -1;
+  G.hudDirty = true;
+  addLog(`${patternName(to)}の行動を開始した`);
+}
+
 function evalCond(cond) {
   const p = G.player, st = G.st;
-  if (cond.startsWith('hp_')) {
-    const [, op, v] = cond.split('_');
-    const ratio = p.hp / st.maxHp * 100;
-    return (op === 'le' ? ratio <= +v : ratio >= +v) ? { target: null } : null;
+  const num = parseNumCond(cond);
+  if (num) {
+    const cur = {
+      hp: () => p.hp / st.maxHp * 100,
+      gold: () => G.gold,
+      items: () => G.bag.length,
+      kills: () => G.kills,
+      steps: () => Math.round(wdist(p.x, p.y, CASTLE_X, CASTLE_Y) / TILE),
+    }[num.type]();
+    return (num.op === 'le' ? cur <= num.v : cur >= num.v) ? { target: null } : null;
   }
   if (cond === 'always') return { target: null };
   if (cond === 'pile_taken') return G.pileTaken ? { target: null } : null;
   let best = null, bd = Infinity;
   const consider = (o, ok) => { if (ok && o._d < bd) { bd = o._d; best = o; } };
-  if (cond === 'inrange') {
+  if (cond === 'inrange' || cond === 'inrange_any') {
     for (const e of G.enemies) consider(e, !e.dead && e._d - e.r - PLAYER_R <= st.range);
+  }
+  if (cond === 'inrange_item' || cond === 'inrange_any') {
+    for (const it of G.items) consider(it, !it.taken && it._d - PLAYER_R <= st.range);
   }
   if (cond === 'see_enemy' || cond === 'see_any') {
     for (const e of G.enemies) consider(e, !e.dead && e._d <= st.view);
@@ -308,17 +338,26 @@ function moveDir(ux, uy, dt) {
   p.moving = true;
 }
 
+const CLOSE_WEAK_DIST = 12;
+const CLEAVE_RADIUS = 24;
+const KNOCKBACK = 12;
+
 function playerAttack(e) {
-  const p = G.player, st = G.st;
-  p.atkCd = 1 / st.aspd;
+  const p = G.player, st = G.st, tr = st.trait;
+  const crowded = tr.closeWeak && G.enemies.some(o => !o.dead && o._d - o.r - PLAYER_R <= CLOSE_WEAK_DIST);
+  p.atkCd = (crowded ? 2 : 1) / st.aspd;
   p.swing = 0.22;
-  const targets = st.area
-    ? G.enemies.filter(o => !o.dead && wdist(p.x, p.y, o.x, o.y) - o.r - PLAYER_R <= st.range)
-    : [e];
-  for (const t of targets) {
-    if (st.proj) G.fx.push({ type: st.proj, x: p.x, y: p.y - 5, tx: t.x, ty: t.y - 5, t: 0, dur: 0.16 });
-    else G.fx.push({ type: 'slash', x: t.x, y: t.y - 5, t: 0, dur: 0.18, face: p.face });
-    damageEnemy(t, calcDmg(st.atk, t.edef));
+  hitEnemy(e);
+  if (st.double && !e.dead && Math.random() < 0.15) {
+    addText(e.x, e.y - 22, '連撃', '#ffe08a');
+    hitEnemy(e);
+  }
+  if (tr.cleave) {
+    for (const o of G.enemies) {
+      if (o === e || o.dead || wdist(e.x, e.y, o.x, o.y) - o.r > CLEAVE_RADIUS) continue;
+      G.fx.push({ type: 'slash', x: o.x, y: o.y - 5, t: 0, dur: 0.18, face: p.face });
+      damageEnemy(o, Math.max(1, Math.round(calcDmg(st.atk, o.edef) * 0.5)));
+    }
   }
   const frost = Math.floor(G.status.frost);
   if (frost > 0) {
@@ -328,11 +367,36 @@ function playerAttack(e) {
   }
 }
 
-function damageEnemy(e, dmg) {
+const VENOM_TIME = 5;
+const SLOW_TIME = 3;
+
+function hitEnemy(e) {
+  const p = G.player, st = G.st, tr = st.trait;
+  if (st.proj) G.fx.push({ type: st.proj, x: p.x, y: p.y - 5, tx: e.x, ty: e.y - 5, t: 0, dur: 0.16 });
+  else G.fx.push({ type: 'slash', x: e.x, y: e.y - 5, t: 0, dur: 0.18, face: p.face });
+  let dmg = calcDmg(st.atk, tr.magic ? 0 : e.edef);
+  const crit = tr.crit && Math.random() < 0.25;
+  if (crit) dmg *= 2;
+  damageEnemy(e, dmg, crit);
+  if (e.dead) return;
+  if (st.venom) {
+    e.venomT = VENOM_TIME;
+    e.venomDmg = Math.max(1, Math.round(st.atk * 0.2));
+    if (!(e.venomTick > 0)) e.venomTick = 1;
+  }
+  if (st.slow) e.slowT = SLOW_TIME;
+  if (tr.knockback) {
+    const dx = wdelta(p.x, e.x), dy = wdelta(p.y, e.y), d = Math.hypot(dx, dy) || 1;
+    e.x = wrap(e.x + dx / d * KNOCKBACK);
+    e.y = wrap(e.y + dy / d * KNOCKBACK);
+  }
+}
+
+function damageEnemy(e, dmg, crit, color) {
   e.hp -= dmg;
   e.flash = 0.12;
   e.chasing = true;
-  addText(e.x, e.y - 14, String(dmg), '#ffffff');
+  addText(e.x, e.y - 14, crit ? `会心！${dmg}` : String(dmg), crit ? '#ffd23f' : (color || '#ffffff'));
   if (e.hp <= 0 && !e.dead) {
     e.dead = true;
     G.kills++;
@@ -350,7 +414,16 @@ function damageEnemy(e, dmg) {
 function enemyAttack(e) {
   const p = G.player, st = G.st, s = G.status;
   e.cd = e.d.interval;
-  const dmg = calcDmg(e.atk, st.def);
+  const tr = st.trait;
+  if (tr.parry && !e.d.ranged && Math.random() < 0.2) {
+    e.lunge = 0.15;
+    addText(p.x, p.y - 16, '受け流し', '#cfe8ff');
+    return;
+  }
+  let dmg = calcDmg(e.atk, st.def);
+  if (tr.arrowGuard && e.d.ranged) dmg *= 0.6;
+  if (tr.heavy) dmg *= 0.85;
+  dmg = Math.max(1, Math.round(dmg));
   p.hp -= dmg;
   p.flash = 0.15;
   addText(p.x, p.y - 16, String(dmg), '#ff5a5a');
@@ -360,11 +433,11 @@ function enemyAttack(e) {
   else e.lunge = 0.15;
   switch (e.d.effect) {
     case 'poison':
-      s.poison += Math.max(1, Math.round(e.atk * 0.3));
+      s.poison += Math.max(1, Math.round(e.atk * 0.3 * (tr.tough ? 0.5 : 1)));
       G.poisoner = label;
       break;
     case 'sticky':
-      s.sticky = Math.min(100, s.sticky + 25);
+      if (!tr.heavy) s.sticky = Math.min(100, s.sticky + (tr.tough ? 12.5 : 25));
       break;
     case 'ice':
       if (!st.coldRes) {
@@ -446,7 +519,7 @@ function useTool(n) {
   p.toolCd = 1.0;
   addLog(`${def.name}を使った`);
   if (def.use === 'heal' || def.use === 'healPct') {
-    const amount = def.use === 'heal' ? def.amount : Math.round(st.maxHp * def.amount);
+    const amount = Math.round((def.use === 'heal' ? def.amount : st.maxHp * def.amount) * (st.trait.mana ? 1.3 : 1));
     const before = p.hp;
     p.hp = Math.min(st.maxHp, p.hp + amount);
     addText(p.x, p.y - 18, `+${Math.round(p.hp - before)}`, '#6dff8a');
@@ -514,12 +587,22 @@ function updateEnemies(dt) {
     e.flash = Math.max(0, e.flash - dt);
     e.lunge = Math.max(0, e.lunge - dt);
     e.anim += dt;
+    if (e.venomT > 0) {
+      e.venomT -= dt;
+      e.venomTick -= dt;
+      if (e.venomTick <= 0) {
+        e.venomTick += 1;
+        damageEnemy(e, e.venomDmg, false, STATUS_DEFS.poison.color);
+        if (e.dead) continue;
+      }
+    }
+    if (e.slowT > 0) e.slowT -= dt;
     const dx = wdelta(e.x, p.x), dy = wdelta(e.y, p.y), d = Math.hypot(dx, dy) || 0.001;
     if (playerSafe) e.chasing = false;
     else if (d < e.d.sight) e.chasing = true;
     else if (d > e.d.sight * 1.8) e.chasing = false;
 
-    let mx = 0, my = 0, sp = e.d.speed;
+    let mx = 0, my = 0, sp = e.d.speed * (e.slowT > 0 ? 0.6 : 1);
     if (e.chasing) {
       e.face = dx >= 0 ? 1 : -1;
       if (d - PLAYER_R - e.r <= e.d.range) {
@@ -941,14 +1024,29 @@ function updateHud() {
 
   if (G.hudDirty) {
     G.hudDirty = false;
-    const rules = $('#hud-rules');
-    rules.innerHTML = S.rules.map((r, i) => {
-      const issue = ruleIssue(r, S.equip, G.pileTaken);
+    const list = S.patterns[G.pattern];
+    const patTabs = `<div class="hr-pats">${PATTERN_KEYS.map(k =>
+      `<span class="hr-pat${k === G.pattern ? ' on' : ''}">${patternShort(k)}</span>`).join('')}</div>`;
+    $('#hud-rules').innerHTML = patTabs + list.map((r, i) => {
+      const issue = ruleIssue(r, S.equip, G.pileTaken, G.pattern);
       const cls = ['hr'];
       if (i === G.activeRule) cls.push('active');
       if (issue) cls.push('invalid');
       return `<div class="${cls.join(' ')}"><b>${i + 1}</b>${escapeHtml(condLabel(r.cond))} → ${escapeHtml(actLabel(r.act))}</div>`;
     }).join('') + (G.activeRule < 0 ? '<div class="hr idle">（実行できるタスクがありません：待機中）</div>' : '');
+
+    const act = list[G.activeRule];
+    const open = $('#hud').classList.contains('rules-open');
+    $('#tb-current').innerHTML = (act
+      ? `<b>▶ ${G.activeRule + 1}</b> ${escapeHtml(condLabel(act.cond))} → ${escapeHtml(actLabel(act.act))}`
+      : '<span class="idle">待機中（実行できるタスクがありません）</span>') +
+      `<span class="tb-toggle">${open ? '▼閉じる' : '▲一覧'}</span>`;
+    $('#tb-chips').innerHTML = `<span class="tb-pat">${patternShort(G.pattern)}</span>` + list.map((r, i) => {
+      const cls = ['tb-chip'];
+      if (i === G.activeRule) cls.push('active');
+      if (ruleIssue(r, S.equip, G.pileTaken, G.pattern)) cls.push('invalid');
+      return `<span class="${cls.join(' ')}">${i + 1}</span>`;
+    }).join('');
 
     $('#hud-tools').innerHTML = S.equip.tools.map((t, i) => t
       ? `<div class="hslot" title="${escapeHtml(t.name + '：' + TOOL_DEFS[t.base].desc)}"><span class="hn">${i + 1}</span><img src="${iconUrl(t)}"><span class="hc">×${t.count}</span></div>`
