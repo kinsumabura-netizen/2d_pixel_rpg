@@ -151,6 +151,12 @@ select {
 }
 .rule-menu button { text-align: left; font-size: 12px; padding: 4px 8px; }
 #copy-pattern { margin-left: auto; }
+.return-warn {
+  background: #3a2420; border: 2px solid #8a3a2a; color: #ffcfb8;
+  padding: 6px 10px; margin-bottom: 8px; font-size: 12px; line-height: 1.5;
+}
+.return-warn b { color: #ffb84d; }
+.return-warn ul { margin: 4px 0; padding-left: 18px; }
 .row-buttons { display: flex; gap: 8px; margin-top: 8px; }
 
 /* 装備 */
@@ -373,7 +379,8 @@ button.sell { background: #6b5320; box-shadow: inset -2px -2px 0 #4a3914, inset 
 #tb-current b { color: #ffd86b; }
 #tb-current .idle { color: #ff9a9a; }
 .tb-toggle { margin-left: auto; padding-left: 8px; color: #a99fbd; flex-shrink: 0; }
-#tb-chips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+#tb-chips { display: flex; gap: 3px; margin-top: 4px; overflow: hidden; }
+#tb-chips > span { flex-shrink: 0; }
 .tb-chip {
   min-width: 18px; padding: 0 3px; text-align: center; font-size: 11px; line-height: 16px;
   background: #2a2638; color: #cfc6dc; border: 1px solid #4a4364;

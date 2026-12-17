@@ -174,18 +174,31 @@ const PATTERN_HINTS = {
 function renderPatternTabs() {
   const tabs = $('#pattern-tabs');
   tabs.innerHTML = '';
+  const issues = returnIssues();
   for (const k of PATTERN_KEYS) {
-    const b = el('button', k === editPattern ? 'on' : '', `${patternName(k)}（${S.patterns[k].length}）`);
+    const warn = k === 'R' && issues.length ? '⚠ ' : '';
+    const b = el('button', k === editPattern ? 'on' : '', `${warn}${patternName(k)}（${S.patterns[k].length}）`);
     b.onclick = () => { editPattern = k; renderRules(); };
     tabs.appendChild(b);
   }
   $('#pattern-hint').textContent = PATTERN_HINTS[editPattern];
+
+  const box = $('#return-warn');
+  box.className = issues.length ? 'return-warn' : 'hidden';
+  box.innerHTML = issues.length
+    ? `<b>⚠ 帰城のタスクでは城に帰れない可能性があります</b><ul>${issues.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>`
+    : '';
+  if (issues.length && editPattern !== 'R') {
+    const b = el('button', 'sub-btn', '帰城のタスクを開く');
+    b.onclick = () => { editPattern = 'R'; renderRules(); };
+    box.appendChild(b);
+  }
 }
 
 function addRule() {
   const list = S.patterns[editPattern];
   if (list.length >= MAX_RULES) return;
-  list.push({ cond: 'always', act: 'dir_0' });
+  list.push({ cond: 'always', act: 'dir_4' });
   commitRules();
 }
 
@@ -304,7 +317,7 @@ function slotRow(label, item, emptyText, onRemove) {
   const body = el('div', 'slot-body');
   body.innerHTML = item ? itemBodyHtml(item) : `<div class="sub">${escapeHtml(emptyText)}</div>`;
   row.appendChild(body);
-  if (item) {
+  if (item && onRemove) {
     const btns = el('div', 'inv-btns');
     btns.appendChild(lockBtn(item));
     const b = el('button', 'sub-btn', '外す');
@@ -330,6 +343,12 @@ function renderEquip() {
   box.appendChild(slotRow('武器', eq.weapon, `なし（素手：攻撃${FIST.atk} / 範囲${FIST.range}）`, () => { addToInventory(eq.weapon); eq.weapon = null; commitItems(); }));
   box.appendChild(slotRow('防具', eq.armor, 'なし', () => { addToInventory(eq.armor); eq.armor = null; commitItems(); }));
   eq.tools.forEach((t, i) => {
+    if (i === 0) {
+      const row = slotRow('道具1', t, '', null);
+      row.querySelector('.slot-body').insertAdjacentHTML('beforeend', `<div class="sub muted">固定枠：城に戻るたびに${POTION_MAX}個まで補充</div>`);
+      box.appendChild(row);
+      return;
+    }
     box.appendChild(slotRow(`道具${i + 1}`, t, '空き', () => { addToInventory(t); eq.tools[i] = null; commitItems(); }));
   });
 
@@ -465,6 +484,7 @@ function equipItem(it, toolSlot, n) {
     if (cur) addToInventory(cur);
     S.equip[it.kind] = it;
   } else {
+    if (toolSlot < 1) return;
     const cur = S.equip.tools[toolSlot];
     const part = takeFromList(S.inv, it, n);
     if (cur && cur.base === part.base) {
@@ -527,10 +547,10 @@ function sortItems(list, filter) {
 }
 
 function defaultToolSlot(it) {
-  const same = S.equip.tools.findIndex(t => t && t.base === it.base);
-  if (same >= 0) return same;
-  const empty = S.equip.tools.findIndex(t => !t);
-  return empty >= 0 ? empty : 0;
+  const same = S.equip.tools.findIndex((t, i) => i > 0 && t && t.base === it.base);
+  if (same > 0) return same;
+  const empty = S.equip.tools.findIndex((t, i) => i > 0 && !t);
+  return empty > 0 ? empty : 1;
 }
 
 function renderInventory() {
@@ -555,7 +575,7 @@ function renderInventory() {
     if (isTool) {
       slotSel = el('select', 'slot-sel');
       const def = defaultToolSlot(it);
-      S.equip.tools.forEach((t, i) => slotSel.appendChild(makeOption(String(i), `道具${i + 1}へ${t ? (t.base === it.base ? '（追加）' : '（入替）') : ''}`, String(def))));
+      S.equip.tools.forEach((t, i) => i > 0 && slotSel.appendChild(makeOption(String(i), `道具${i + 1}へ${t ? (t.base === it.base ? '（追加）' : '（入替）') : ''}`, String(def))));
       btns.appendChild(slotSel);
     }
     const eb = el('button', 'sub-btn primary', '装備');

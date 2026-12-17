@@ -24,7 +24,7 @@ const TRAIT_DEFS = {
   magic: { name: '魔法', desc: '敵の防御を無視する' },
   closeWeak: { name: '近接に弱い', desc: 'すぐ近くに敵がいると攻撃速度が半分', bad: true },
   nimble: { name: '身軽', desc: 'ねばねば・寒い・熱いによる速度低下が半分' },
-  mana: { name: '魔力', desc: '道具の回復量+30%' },
+  mana: { name: '魔力', desc: '回復薬の回復量+30%' },
   tough: { name: '丈夫', desc: '毒・ねばねばの蓄積が半分' },
   arrowGuard: { name: '矢よけ', desc: '遠距離攻撃のダメージ−40%' },
   heavy: { name: '重装', desc: '受けるダメージ−15%、ねばねばにならない' },
@@ -59,23 +59,15 @@ const MAX_RANDOM_EGOS = 3;
 // 合成元のティアが高いほど合成の伸びが大きい（ティア1で×1.0、ティア10で×1.9）
 function synthTierMul(tier) { return 1 + 0.1 * (tier - 1); }
 
+// 回復薬は道具欄1に固定で、城に戻るたびに POTION_MAX 個まで補充される（拾えない・売れない）
 const TOOL_DEFS = {
-  herb: { name: '薬草', desc: 'HPを30回復', minLv: 1, use: 'heal', amount: 30, price: 4 },
-  potion: { name: '回復薬', desc: 'HPを最大値の40%回復', minLv: 3, use: 'healPct', amount: 0.4, color: '#e04848', price: 12 },
-  hipotion: { name: '上級回復薬', desc: 'HPを最大値の70%回復', minLv: 5, use: 'healPct', amount: 0.7, color: '#4a7bd1', price: 30 },
-  elixir: { name: 'エリクサー', desc: 'HPを全回復', minLv: 8, use: 'healPct', amount: 1, color: '#f2c230', price: 100 },
-  panacea: { name: '万能薬', desc: '状態異常をすべて回復', minLv: 2, use: 'cure', color: '#5ad15a', price: 20 },
+  potion: { name: '回復薬', desc: 'HPを最大値の50%回復し、状態異常をすべて回復', use: 'potion', amount: 0.5, color: '#e04848', price: 0, fixed: true },
   scroll: { name: '帰還の巻物', desc: '使うと即座に城へ帰還', minLv: 2, use: 'return', price: 25 },
   feather: { name: '不死鳥の羽', desc: '【自動発動】HPが0になった時、その場でHP全快で復活', minLv: 4, use: 'passive', price: 150 },
 };
 
 function toolWeight(base, lv) {
   switch (base) {
-    case 'herb': return lv <= 4 ? 10 : 3;
-    case 'potion': return 7;
-    case 'hipotion': return 5;
-    case 'elixir': return 2;
-    case 'panacea': return 4;
     case 'scroll': return 4;
     case 'feather': return 1.5;
   }
@@ -137,18 +129,14 @@ function randomItem(lv, env) {
   else if (r < 0.3) tier += 1;
   else if (r < 0.33) tier += 2;
   tier = clamp(tier, 1, 10);
-  const k = Math.random();
-  if (k < 0.3) return makeWeapon(choice(Object.keys(WEAPON_BASES)), tier);
-  if (k < 0.6) {
-    let base;
-    if (env === 'cold' && Math.random() < 0.35) base = 'fur';
-    else if (env === 'hot' && Math.random() < 0.35) base = 'flame';
-    else base = choice(Object.keys(ARMOR_BASES));
-    return makeArmor(base, tier);
-  }
-  const bases = Object.keys(TOOL_DEFS).filter(b => TOOL_DEFS[b].minLv <= lv);
-  const base = weightedChoice(bases, b => toolWeight(b, lv));
-  return makeTool(base, base === 'herb' ? randInt(1, 2) : 1);
+  const tools = Object.keys(TOOL_DEFS).filter(b => !TOOL_DEFS[b].fixed && TOOL_DEFS[b].minLv <= lv);
+  if (tools.length && Math.random() < 0.1) return makeTool(weightedChoice(tools, b => toolWeight(b, lv)));
+  if (Math.random() < 0.5) return makeWeapon(choice(Object.keys(WEAPON_BASES)), tier);
+  let base;
+  if (env === 'cold' && Math.random() < 0.35) base = 'fur';
+  else if (env === 'hot' && Math.random() < 0.35) base = 'flame';
+  else base = choice(Object.keys(ARMOR_BASES));
+  return makeArmor(base, tier);
 }
 
 function itemEgos(it) { return it.egos || []; }
@@ -360,8 +348,9 @@ function ruleIssue(rule, equip, pileTaken, pat) {
 function defaultRules(k) {
   if (k === 'A') {
     return [
-      { cond: 'hp_le_40', act: 'tool_0' },
-      { cond: 'hp_le_20', act: 'pat_R' },
+      { cond: 'hp_le_50', act: 'pat_R' },
+      { cond: 'steps_ge_50', act: 'pat_R' },
+      { cond: 'items_ge_5', act: 'pat_R' },
       { cond: 'pile_taken', act: 'pat_R' },
       { cond: 'inrange', act: 'attack' },
       { cond: 'see_enemy', act: 'move' },
@@ -370,8 +359,40 @@ function defaultRules(k) {
       { cond: 'always', act: 'dir_4' },
     ];
   }
-  if (k === 'R') return [{ cond: 'always', act: 'castle' }];
+  if (k === 'R') {
+    return [
+      { cond: 'hp_le_50', act: 'tool_0' },
+      { cond: 'hp_le_10', act: 'castle' },
+      { cond: 'inrange', act: 'attack' },
+      { cond: 'hp_le_30', act: 'castle' },
+      { cond: 'see_item', act: 'move' },
+      { cond: 'always', act: 'castle' },
+    ];
+  }
   return [];
+}
+
+// 帰城パターンで城に帰れなくなる設定を検出する
+function returnIssues() {
+  const list = S.patterns.R;
+  if (!list.length) return ['帰城のタスクが1つもありません。「無条件 → 城に向かって進む」を追加してください。'];
+  const issues = [];
+  if (!list.some(r => r.act === 'castle')) {
+    issues.push('帰城のタスクに「城に向かって進む」がありません。');
+  }
+  const homeIdx = list.findIndex(r => r.cond === 'always' && r.act === 'castle');
+  if (list.some(r => r.act === 'castle') && homeIdx < 0) {
+    issues.push('「無条件 → 城に向かって進む」がないため、どの条件にも当てはまらないと立ち止まってしまいます。');
+  }
+  list.forEach((r, i) => {
+    if (r.cond !== 'always' || (homeIdx >= 0 && i > homeIdx)) return;
+    if (r.act.startsWith('dir_')) {
+      issues.push(`${i + 1}番目「${condLabel(r.cond)} → ${actLabel(r.act)}」が常に実行されるため、城に向かいません。`);
+    } else if (r.act.startsWith('pat_') && r.act !== 'pat_R' && S.patterns[r.act.slice(4)].length) {
+      issues.push(`${i + 1}番目「${condLabel(r.cond)} → ${actLabel(r.act)}」で、すぐに別のパターンへ切り替わってしまいます。`);
+    }
+  });
+  return issues;
 }
 
 function defaultPatterns() {
@@ -384,7 +405,7 @@ function allRules() {
   return PATTERN_KEYS.flatMap(k => S.patterns[k]);
 }
 
-const MAX_RULES = 12;
+const MAX_RULES = 24;
 
 // ---------- セーブ ----------
 const SAVE_KEY = 'dotquest_save_v1';
@@ -402,8 +423,49 @@ function newSave() {
     stats: { sorties: 0, returns: 0, deaths: 0, kills: 0, maxLv: 1 },
     sortie: null,
     lastDeath: null,
-    message: { type: 'info', text: 'ようこそ！ 最初は武器も防具も道具もありません。城の近くでアイテムを拾い集めましょう。行動タスクを整えたら「城の外へ出撃する」を押してください。北は寒冷地帯、南は火山地帯です。' },
+    toolsV: 2,
+    message: { type: 'info', text: `ようこそ！ 最初は武器も防具もありません。城の近くでアイテムを拾い集めましょう。道具1の回復薬は、城に戻るたびに${POTION_MAX}個まで補充されます。行動タスクを整えたら「城の外へ出撃する」を押してください。北は寒冷地帯、南は火山地帯です。` },
   };
+  refillPotion();
+}
+
+const POTION_MAX = 3;
+
+function refillPotion() {
+  const t = S.equip.tools[0];
+  if (t && t.base === 'potion') Object.assign(t, { name: TOOL_DEFS.potion.name, count: POTION_MAX });
+  else S.equip.tools[0] = makeTool('potion', POTION_MAX);
+}
+
+// 旧データ：廃止した回復系の道具を代金に換え、道具1を固定の回復薬用に空ける
+// 旧データにも同名・同 base の「回復薬」があるため、移行済みかどうかは toolsV で判定する
+function migrateTools() {
+  if (S.toolsV >= 2) return;
+  S.toolsV = 2;
+  const gone = it => it && it.kind === 'tool' && (!TOOL_DEFS[it.base] || TOOL_DEFS[it.base].fixed);
+  const OLD_PRICE = { herb: 4, potion: 12, hipotion: 30, elixir: 100, panacea: 20 };
+  const refund = it => { S.gold += (OLD_PRICE[it.base] || 0) * it.count; };
+  for (const list of [S.inv, S.storage]) {
+    for (const it of list.filter(gone)) { refund(it); list.splice(list.indexOf(it), 1); }
+  }
+  if (S.pile) {
+    S.pile.items.filter(gone).forEach(refund);
+    S.pile.items = S.pile.items.filter(it => !gone(it));
+    if (!S.pile.items.length) S.pile = null;
+  }
+  const tools = S.equip.tools;
+  if (tools[0] && tools[0].base === 'potion' && tools[0].name === 'ポーション') return;
+  // 回復系の道具を使っていたタスクは道具1（回復薬）へ、道具1にあった他の道具は空き枠へ移す
+  const slotMap = {};
+  tools.forEach((t, i) => { if (gone(t)) { refund(t); tools[i] = null; slotMap[i] = 0; } });
+  if (tools[0]) {
+    const free = tools.findIndex((t, i) => i > 0 && !t);
+    if (free > 0) { tools[free] = tools[0]; slotMap[0] = free; } else addToInventory(tools[0]);
+    tools[0] = null;
+  }
+  for (const r of allRules()) {
+    if (r.act.startsWith('tool_') && slotMap[+r.act.slice(5)] !== undefined) r.act = `tool_${slotMap[+r.act.slice(5)]}`;
+  }
 }
 
 function saveGame() {
@@ -430,6 +492,8 @@ function loadGame() {
       for (const r of allRules()) {
         if (r.act.startsWith('dir_') && +r.act.slice(4) % 2) r.act = `dir_${(+r.act.slice(4) + 1) % 16}`;
       }
+      migrateTools();
+      if (!S.sortie) refillPotion();
       return;
     }
   } catch (e) { /* 壊れたデータは作り直す */ }
@@ -458,14 +522,15 @@ function takeFromList(list, it, n) {
 }
 
 function equippedList() {
-  return [S.equip.weapon, S.equip.armor, ...S.equip.tools].filter(Boolean);
+  return [S.equip.weapon, S.equip.armor, ...S.equip.tools.slice(1)].filter(Boolean);
 }
 
-// 倒れた扱い：装備は現在地にドロップ（最新の1か所のみ保持）、持ち帰り前の入手品とお金は消滅
+// 倒れた扱い：装備は現在地にドロップ（最新の1か所のみ保持）、持ち帰り前の入手品とお金は消滅。回復薬は落とさず補充される
 function applyDeath(x, y) {
   const dropped = equippedList();
   if (dropped.length) S.pile = { x, y, items: dropped };
-  S.equip = { weapon: null, armor: null, tools: [null, null, null, null, null] };
+  S.equip = { weapon: null, armor: null, tools: [S.equip.tools[0], null, null, null, null] };
+  refillPotion();
   S.stats.deaths++;
   return dropped;
 }

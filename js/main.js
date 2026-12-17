@@ -67,6 +67,11 @@ function init() {
   };
   $('#hud-taskbar').onclick = toggleRules;
   $('#hud-rules').onclick = () => { if ($('#hud').classList.contains('rules-open')) toggleRules(); };
+  $('#go-home').onclick = () => {
+    if (!G || G.ending || G.pattern === 'R') return;
+    if (!S.patterns.R.length) { alert('帰城のタスクが1つもないため、切り替えられません。'); return; }
+    switchPattern('R');
+  };
   $('#giveup').onclick = () => {
     if (!G || G.ending) return;
     if (!confirm('あきらめて城に戻りますか？\n倒れた扱いになり、装備はこの場所に落とし、拾ったアイテムは失われます。')) return;

@@ -88,6 +88,7 @@ function finishSortie() {
     S.stats.returns++;
     for (const it of G.bag) addToInventory(it);
     S.gold += G.gold;
+    refillPotion();
     html = escapeHtml(r === 'scroll' ? '帰還の巻物で城に戻りました。' : '無事に城へ帰還しました。');
     if (G.gold) html += `<br>持ち帰ったお金：<span class="gold">${G.gold}ゴールド</span>`;
     html += G.bag.length
@@ -237,7 +238,9 @@ function updatePlayer(dt) {
 
   const dc = wdist(p.x, p.y, CASTLE_X, CASTLE_Y);
   if (dc > CASTLE_LEAVE) G.left = true;
-  if (G.left && dc < CASTLE_ENTER) endSortie('return');
+  // 出撃直後は城門前に立っているため、城を目指しているときだけは離れる前でも帰還できる
+  const homing = active >= 0 && S.patterns[G.pattern][active].act === 'castle';
+  if ((G.left || homing) && dc < CASTLE_ENTER) endSortie('return');
 }
 
 function switchPattern(to) {
@@ -505,7 +508,7 @@ function updateStatus(dt) {
 function consumeTool(i) {
   const t = S.equip.tools[i];
   t.count--;
-  if (t.count <= 0) S.equip.tools[i] = null;
+  if (t.count <= 0 && !TOOL_DEFS[t.base].fixed) S.equip.tools[i] = null;
   G.hudDirty = true;
 }
 
@@ -518,15 +521,13 @@ function useTool(n) {
   consumeTool(n);
   p.toolCd = 1.0;
   addLog(`${def.name}を使った`);
-  if (def.use === 'heal' || def.use === 'healPct') {
-    const amount = Math.round((def.use === 'heal' ? def.amount : st.maxHp * def.amount) * (st.trait.mana ? 1.3 : 1));
+  if (def.use === 'potion') {
+    const amount = Math.round(st.maxHp * def.amount * (st.trait.mana ? 1.3 : 1));
     const before = p.hp;
     p.hp = Math.min(st.maxHp, p.hp + amount);
-    addText(p.x, p.y - 18, `+${Math.round(p.hp - before)}`, '#6dff8a');
-    G.fx.push({ type: 'heal', x: p.x, y: p.y, t: 0, dur: 0.6 });
-  } else if (def.use === 'cure') {
     G.status = newStatus();
-    addText(p.x, p.y - 18, '状態異常回復', '#6dff8a');
+    G.hudDirty = true;
+    addText(p.x, p.y - 18, `+${Math.round(p.hp - before)}`, '#6dff8a');
     G.fx.push({ type: 'heal', x: p.x, y: p.y, t: 0, dur: 0.6 });
   } else if (def.use === 'return') {
     G.fx.push({ type: 'revive', x: p.x, y: p.y - 5, t: 0, dur: 0.6 });
@@ -1025,6 +1026,7 @@ function updateHud() {
   if (G.hudDirty) {
     G.hudDirty = false;
     const list = S.patterns[G.pattern];
+    $('#go-home').disabled = G.pattern === 'R';
     const patTabs = `<div class="hr-pats">${PATTERN_KEYS.map(k =>
       `<span class="hr-pat${k === G.pattern ? ' on' : ''}">${patternShort(k)}</span>`).join('')}</div>`;
     $('#hud-rules').innerHTML = patTabs + list.map((r, i) => {
@@ -1034,6 +1036,10 @@ function updateHud() {
       if (issue) cls.push('invalid');
       return `<div class="${cls.join(' ')}"><b>${i + 1}</b>${escapeHtml(condLabel(r.cond))} → ${escapeHtml(actLabel(r.act))}</div>`;
     }).join('') + (G.activeRule < 0 ? '<div class="hr idle">（実行できるタスクがありません：待機中）</div>' : '');
+    const box = $('#hud-rules'), cur = box.querySelector('.hr.active');
+    if (cur && (cur.offsetTop < box.scrollTop || cur.offsetTop + cur.offsetHeight > box.scrollTop + box.clientHeight)) {
+      box.scrollTop = cur.offsetTop - box.clientHeight / 2;
+    }
 
     const act = list[G.activeRule];
     const open = $('#hud').classList.contains('rules-open');
@@ -1047,6 +1053,8 @@ function updateHud() {
       if (ruleIssue(r, S.equip, G.pileTaken, G.pattern)) cls.push('invalid');
       return `<span class="${cls.join(' ')}">${i + 1}</span>`;
     }).join('');
+    const chips = $('#tb-chips'), chip = chips.querySelector('.tb-chip.active');
+    chips.scrollLeft = chip ? chip.offsetLeft - chips.offsetLeft - chips.clientWidth / 2 : 0;
 
     $('#hud-tools').innerHTML = S.equip.tools.map((t, i) => t
       ? `<div class="hslot" title="${escapeHtml(t.name + '：' + TOOL_DEFS[t.base].desc)}"><span class="hn">${i + 1}</span><img src="${iconUrl(t)}"><span class="hc">×${t.count}</span></div>`

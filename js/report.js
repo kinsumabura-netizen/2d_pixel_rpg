@@ -49,16 +49,13 @@ function buildAdvice(c) {
   const adv = [];
   const share = kind => total ? recent.filter(h => h.kind === kind).reduce((a, h) => a + h.amount, 0) / total : 0;
   const toolSlotOf = pred => eq.tools.findIndex(t => t && pred(TOOL_DEFS[t.base], t));
+  const potion = eq.tools[0];
+  const usesPotion = allRules().some(r => r.act === 'tool_0');
 
   if ((last && last.kind === 'poison') || share('poison') >= 0.3) {
-    const slot = toolSlotOf(d => d.use === 'cure');
-    if (slot < 0) {
-      adv.push('毒のダメージが大きかったようです。「万能薬」を道具欄に入れて使うタスクを設定しましょう。紫色のLv表示の敵は毒攻撃をしてきます。');
-    } else if (!allRules().some(r => r.act === `tool_${slot}`)) {
-      adv.push(`毒のダメージが大きかったようです。道具${slot + 1}に万能薬があるのに、使うタスクがありません。「HPが50%以下 → 道具${slot + 1}を使用」のように設定しましょう。`);
-    } else {
-      adv.push(`毒のダメージが大きかったようです。万能薬（道具${slot + 1}）を使うタスクのHP条件を上げるか、優先度を上げて早めに使いましょう。`);
-    }
+    adv.push(usesPotion
+      ? '毒のダメージが大きかったようです。回復薬は状態異常も治します。回復薬を使うタスクのHP条件を上げて、早めに使いましょう。紫色のLv表示の敵は毒攻撃をしてきます。'
+      : '毒のダメージが大きかったようです。回復薬は状態異常も治します。「HPが50%以下 → 道具1を使用」を設定しましょう。');
   }
   if ((last && last.kind === 'heat') || share('heat') >= 0.3 || s.heat >= 5) {
     adv.push('熱中症のダメージが大きかったようです。南の火山地帯では「耐熱」の防具（耐火のマントなど）が必要です。耐熱の防具が無いうちは、火山地帯の手前で引き返しましょう。');
@@ -109,11 +106,10 @@ function buildAdvice(c) {
     }
   }
 
-  const healSlot = toolSlotOf(d => d.use === 'heal' || d.use === 'healPct');
-  if (healSlot < 0) {
-    adv.push('倒れた時、回復の道具が道具欄に残っていませんでした。薬草や回復薬を多めに持って行き、「HPが40%以下 → 道具nを使用」を設定しましょう。');
-  } else if (!allRules().some(r => r.act === `tool_${healSlot}`)) {
-    adv.push(`道具${healSlot + 1}に回復の道具があるのに、使うタスクがありません。「HPが40%以下 → 道具${healSlot + 1}を使用」を設定しましょう。`);
+  if (!usesPotion) {
+    adv.push('回復薬（道具1）を使うタスクがありません。「HPが50%以下 → 道具1を使用」を設定しましょう。');
+  } else if (potion && potion.count <= 0) {
+    adv.push('倒れた時、回復薬を使い切っていました。回復薬が残り少なくなる前に帰還を始めましょう（城に戻ると補充されます）。');
   }
   if (maxEnemyLv >= 5 && toolSlotOf(d => d.use === 'passive') < 0) {
     adv.push('遠くへ行くなら「不死鳥の羽」を道具欄に入れておくと、倒れても一度だけその場で復活できます。');
