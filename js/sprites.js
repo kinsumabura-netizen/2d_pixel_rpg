@@ -214,6 +214,7 @@ const ICON_TPL = {
   axe: ['..kkk.....', '.kmmmk....', 'kmmmnwk...', 'kmmnkwk...', '.kkk.kwk..', '.....kwk..', '......kwk.', '......kwk.', '.......kwk', '.......kk.'],
   bow: ['..kkk.....', '.kmmmk....', 'kmk..sk...', 'kwk...s...', 'kwk...s...', 'kwk...s...', 'kwk...s...', 'kmk..sk...', '.kmmmk....', '..kkk.....'],
   staff: ['......kk..', '.....kook.', '.....kook.', '....kwkk..', '...kwk....', '...kwk....', '..kwk.....', '..kwk.....', '.kwk......', '.kk.......'],
+  whip: ['...kkkk...', '..kmmmmk..', '.kmkkkkmk.', '.kmk..kmk.', '.kmk.kmk..', '..kmkmk...', '...kwk....', '..kwk.....', '.kwk......', '.kk.......'],
   armor: ['..kk..kk..', '.kcckkcck.', 'kcccccccck', 'kckcwwckck', 'kckcccckck', 'kkkcccckkk', '..kcccck..', '..kcddck..', '..kcccck..', '..kkkkkk..'],
   robe: ['..kk..kk..', '.kcckkcck.', 'kcccccccck', 'kckcwwckck', 'kckcccckck', 'kkkcccckkk', '..kcccck..', '.kccddcck.', '.kcccccck.', 'kkkkkkkkkk'],
   potion: ['...kkkk...', '...kwwk...', '....kk....', '...kssk...', '..ksccsk..', '.ksccccsk.', '.kcccccck.', '.kcccccck.', '..kcccck..', '...kkkk...'],
@@ -240,7 +241,7 @@ function iconCanvas(it) {
   } else if (it.kind === 'weapon') {
     tpl = ICON_TPL[it.base];
     pal.m = TIER_COLORS[it.tier - 1]; pal.n = TIER_DARK[it.tier - 1]; pal.o = TIER_COLORS[it.tier - 1];
-    if (it.base === 'bow') pal.m = it.tier === 1 ? '#b07a45' : TIER_COLORS[it.tier - 1];
+    if (it.base === 'bow' || it.base === 'whip') pal.m = it.tier === 1 ? '#b07a45' : TIER_COLORS[it.tier - 1];
   } else if (it.kind === 'armor') {
     const b = ARMOR_BASES[it.base];
     tpl = it.base === 'robe' || b.robe ? ICON_TPL.robe : ICON_TPL.armor;

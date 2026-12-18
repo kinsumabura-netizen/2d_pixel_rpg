@@ -44,6 +44,48 @@ function buildDeathReport() {
   };
 }
 
+// 倒した敵の射程・速度と自分の能力を比べる。直前のダメージの多くを占める敵だけを対象にする
+function enemyAdvice(c) {
+  const { st, eq, recent, total } = c;
+  const adv = [];
+  if (!total) return adv;
+  const pick = (pred) => {
+    const by = {};
+    for (const h of recent) if (h.kind === 'enemy' && h.enemy && pred(h)) by[h.enemy] = (by[h.enemy] || 0) + h.amount;
+    const top = Object.keys(by).sort((a, b) => by[b] - by[a])[0];
+    return top && by[top] / total >= 0.3 ? recent.find(h => h.enemy === top) : null;
+  };
+
+  const far = pick(h => h.eRange > st.range);
+  if (far) {
+    const longer = Object.keys(WEAPON_BASES).filter(k => !WEAPON_BASES[k].rare && WEAPON_BASES[k].range > far.eRange).map(k => WEAPON_BASES[k].name);
+    adv.push(`${far.enemy}の攻撃は射程${far.eRange}で、今の武器（射程${round1(st.range)}）より遠くから届きます。` +
+      `「攻撃範囲内に敵」の条件を満たさないまま一方的に攻撃されていました。射程が${far.eRange}より長い${longer.join('・')}なら撃ち返せます。`);
+  }
+
+  const sticky = !st.trait.heavy && pick(h => h.effect === 'sticky');
+  if (sticky) {
+    const tips = ['板金鎧（重装）ならねばねばになりません。'];
+    if (!st.trait.tough) tips.push('革の鎧（丈夫）ならねばねばの蓄積が半分になります。');
+    if (!st.trait.nimble) tips.push('布の服（身軽）なら足が遅くなる効果が半分になります。');
+    adv.push(`${sticky.enemy}の攻撃で「ねばねば」になり、足が遅くなって逃げ切れませんでした。${tips.join('')}`);
+  }
+
+  const runSpeed = st.speed * (st.flee ? 1.3 : 1);
+  const fast = pick(h => h.retreating && h.eSpeed > runSpeed);
+  if (fast) {
+    const R = S.patterns.R;
+    const atkIdx = R.findIndex(r => r.act === 'attack' && r.cond.startsWith('inrange'));
+    const homeIdx = R.findIndex(r => r.act === 'castle' && r.cond === 'always');
+    adv.push(`${fast.enemy}の移動速度（${fast.eSpeed}）は勇者（${Math.round(runSpeed)}）より速く、城へ帰る途中で追いつかれていました。` +
+      (st.flee ? '逃げ足の防具でも振り切れない速さです。' : '布の服・ローブなど移動速度の高い防具や、エゴ「逃げ足」の付いた防具なら逃げ切りやすくなります。') +
+      (atkIdx < 0 || (homeIdx >= 0 && atkIdx > homeIdx)
+        ? '逃げ切れない相手には、帰城のタスクの上の方に「攻撃範囲内に敵 → ターゲットを攻撃」を入れて、追いつかれたら反撃させましょう。'
+        : ''));
+  }
+  return adv;
+}
+
 function buildAdvice(c) {
   const { st, s, eq, last, steps, recent, total, chasing, maxEnemyLv, active } = c;
   const adv = [];
@@ -57,6 +99,8 @@ function buildAdvice(c) {
       ? '毒のダメージが大きかったようです。回復薬は状態異常も治します。回復薬を使うタスクのHP条件を上げて、早めに使いましょう。紫色のLv表示の敵は毒攻撃をしてきます。'
       : '毒のダメージが大きかったようです。回復薬は状態異常も治します。「HPが50%以下 → 道具1を使用」を設定しましょう。');
   }
+  const enemyAdv = enemyAdvice(c);
+  adv.push(...enemyAdv);
   if ((last && last.kind === 'heat') || share('heat') >= 0.3 || s.heat >= 5) {
     adv.push('熱中症のダメージが大きかったようです。南の火山地帯では「耐熱」の防具（耐火のマントなど）が必要です。耐熱の防具が無いうちは、火山地帯の手前で引き返しましょう。');
   }
@@ -68,7 +112,8 @@ function buildAdvice(c) {
     if (s.sticky >= 10) why.push('ねばねば');
     if (s.cold >= 10) why.push('寒さ');
     if (s.hot >= 10) why.push('熱さ');
-    adv.push(`倒れた時の移動速度は${Math.round(G.speedMul * 100)}%まで落ちていて${why.length ? `（${why.join('・')}）` : ''}、逃げ切れない状態でした。足が遅くなる前に帰還を始めましょう。`);
+    const covered = why.join() === 'ねばねば' && enemyAdv.some(a => a.includes('ねばねば'));
+    if (!covered) adv.push(`倒れた時の移動速度は${Math.round(G.speedMul * 100)}%まで落ちていて${why.length ? `（${why.join('・')}）` : ''}、逃げ切れない状態でした。足が遅くなる前に帰還を始めましょう。`);
   }
 
   if (!eq.weapon) adv.push('武器を装備していません（素手）。まずは城の近くで武器を拾いましょう。');

@@ -111,6 +111,11 @@ select {
   padding-bottom: 6px;
 }
 .panel h2 small { color: #a99fbd; font-size: 12px; margin-left: 6px; }
+.panel.foldable > h2 { display: flex; align-items: baseline; cursor: pointer; user-select: none; }
+.panel.foldable > h2:hover { color: #ffe9a8; }
+.fold-mark { margin-left: auto; padding-left: 8px; font-size: 12px; color: #a99fbd; flex-shrink: 0; }
+.panel.collapsed > :not(h2) { display: none !important; }
+.panel.collapsed > h2 { margin-bottom: 0; border-bottom: none; padding-bottom: 0; }
 .hint { color: #a99fbd; font-size: 12px; margin: 0 0 10px; line-height: 1.5; }
 
 /* 行動タスク */
@@ -212,10 +217,22 @@ select {
   font-size: 12px; line-height: 1.5;
 }
 .pile img { width: 28px; height: 28px; image-rendering: pixelated; flex: none; }
+.pet-line { color: #9affb0; }
+.pet-row { border-color: #4f9a62; }
+#pet-info { margin-top: 6px; }
+#ranch .row-buttons { margin-top: 8px; }
 
 .tabs { display: flex; gap: 4px; margin-bottom: 8px; }
 .tabs button.on { background: #ffd86b; color: #1b1b2f; box-shadow: none; }
 #inventory { max-height: 62vh; overflow-y: auto; }
+#bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 6px; font-size: 12px; }
+#bulk-bar.on { padding: 5px 6px; background: #3a3220; border: 2px solid #8a7330; }
+#bulk-bar .bulk-sum { margin-right: auto; }
+#bulk-bar .sub-btn.on { background: #ffd86b; color: #1b1b2f; box-shadow: none; }
+.bulk-check { width: 18px; height: 18px; flex: none; accent-color: #ffd86b; cursor: pointer; }
+.inv-item.bulk { cursor: pointer; }
+.inv-item.bulk.locked { cursor: default; opacity: 0.55; }
+.inv-item.selected { background: #3a3220; border-color: #8a7330; }
 
 .castle-footer {
   position: fixed;
@@ -240,6 +257,9 @@ button.big:hover { background: #d09a35; }
 .traits { display: flex; flex-wrap: wrap; gap: 2px 8px; margin-top: 2px; font-size: 11px; }
 .trait { color: #9fd8a8; }
 .trait.bad { color: #e8a08a; }
+.grows { font-size: 11px; color: #a99fbd; margin-top: 1px; cursor: help; }
+.grows .up { color: #7dd8ff; }
+.grows .down { color: #c9a0a0; }
 .egos { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
 .ego {
   font-size: 10px;
@@ -294,6 +314,11 @@ button.sell { background: #6b5320; box-shadow: inset -2px -2px 0 #4a3914, inset 
   padding: 16px 18px;
   line-height: 1.6;
 }
+#confirm-modal { z-index: 60; }
+.confirm-box { width: min(380px, 100%); text-align: center; box-shadow: inset 0 0 0 2px #ffd86b; }
+#confirm-text { white-space: pre-line; margin: 4px 0 14px; }
+.confirm-btns { display: flex; justify-content: center; gap: 10px; }
+.confirm-btns button { min-width: 96px; }
 .modal-close { position: absolute; right: 10px; top: 10px; padding: 0 8px; }
 .modal-box h3 { margin: 14px 0 6px; font-size: 15px; color: #ffd86b; border-bottom: 2px dashed #3d3650; padding-bottom: 4px; }
 .modal-box h3:first-child { margin-top: 0; }

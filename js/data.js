@@ -7,13 +7,15 @@ const WEAPON_PREFIX = ['木の', '銅の', '鉄の', '鋼の', '銀の', '黄金
 const ARMOR_PREFIX = ['ぼろの', '丈夫な', '鉄縁の', '鋼の', '銀の', '黄金の', 'ミスリルの', '魔晶の', '竜鱗の', '神々の'];
 
 // traits: 武器・防具の種類ごとの特性
+// grow: 合成元にした時の能力ごとの伸びやすさ（倍率、省略時は1）
 const WEAPON_BASES = {
-  dagger: { name: '短剣', atk: 0.7, range: 10, speed: 2.2, traits: ['crit'] },
-  sword: { name: '剣', atk: 1.0, range: 14, speed: 1.4, traits: ['parry'] },
-  spear: { name: '槍', atk: 1.05, range: 26, speed: 1.0, traits: ['knockback'] },
-  axe: { name: '斧', atk: 1.6, range: 12, speed: 0.75, traits: ['cleave'] },
-  bow: { name: '弓', atk: 0.75, range: 80, speed: 0.9, proj: 'arrow', traits: ['closeWeak'] },
-  staff: { name: '杖', atk: 1.1, range: 62, speed: 0.7, proj: 'magic', traits: ['magic', 'closeWeak'] },
+  dagger: { name: '短剣', atk: 0.7, range: 10, speed: 2.2, traits: ['crit'], grow: { atk: 0.7, speed: 1.6 } },
+  sword: { name: '剣', atk: 1.0, range: 14, speed: 1.4, traits: ['parry'], grow: { atk: 1.2, speed: 1.2 } },
+  spear: { name: '槍', atk: 1.05, range: 26, speed: 1.0, traits: ['knockback'], grow: { atk: 1.3, speed: 0.7 } },
+  axe: { name: '斧', atk: 1.6, range: 12, speed: 0.75, traits: ['cleave'], grow: { atk: 1.6, speed: 0.5 } },
+  bow: { name: '弓', atk: 0.75, range: 80, speed: 0.9, proj: 'arrow', traits: ['closeWeak'], grow: { atk: 0.8, range: 1.2 } },
+  staff: { name: '杖', atk: 1.1, range: 62, speed: 0.7, proj: 'magic', traits: ['magic', 'closeWeak'], grow: { atk: 1.4, speed: 0.6, range: 0.8 } },
+  whip: { name: 'ムチ', atk: 0.85, range: 22, speed: 1.3, traits: ['tame'], grow: { atk: 0.5, speed: 0.5, range: 0.5 }, rare: 0.15 },
 };
 
 const TRAIT_DEFS = {
@@ -22,6 +24,7 @@ const TRAIT_DEFS = {
   knockback: { name: 'ノックバック', desc: '攻撃した敵を押し返す' },
   cleave: { name: '薙ぎ払い', desc: '狙った敵の周りの敵にも50%のダメージ' },
   magic: { name: '魔法', desc: '敵の防御を無視する' },
+  tame: { name: '調教', desc: 'ムチで攻撃した敵が倒れた時、ごく稀にペットにできる（連れ歩き枠か牧舎に空きがある時のみ）' },
   closeWeak: { name: '近接に弱い', desc: 'すぐ近くに敵がいると攻撃速度が半分', bad: true },
   nimble: { name: '身軽', desc: 'ねばねば・寒い・熱いによる速度低下が半分' },
   mana: { name: '魔力', desc: '回復薬の回復量+30%' },
@@ -32,14 +35,36 @@ const TRAIT_DEFS = {
 
 // ego: その防具に必ず付く特殊能力
 const ARMOR_BASES = {
-  cloth: { name: '布の服', hp: 0.6, def: 0.4, spd: 1.08, color: '#c9b79c', dark: '#8f7d62', traits: ['nimble'] },
-  robe: { name: 'ローブ', hp: 0.9, def: 0.5, spd: 1.12, color: '#4a5bd1', dark: '#2e3a8f', traits: ['mana'] },
-  leather: { name: '革の鎧', hp: 1.0, def: 0.9, spd: 1.0, color: '#9a6236', dark: '#6b4423', traits: ['tough'] },
-  chain: { name: '鎖かたびら', hp: 1.2, def: 1.2, spd: 0.93, metal: true, traits: ['arrowGuard'] },
-  plate: { name: '板金鎧', hp: 1.5, def: 1.7, spd: 0.82, metal: true, traits: ['heavy'] },
-  fur: { name: '毛皮のコート', hp: 1.1, def: 0.8, spd: 0.95, color: '#a07850', dark: '#6b4a2b', trim: '#f4efe6', ego: 'coldRes' },
-  flame: { name: '耐火のマント', hp: 0.9, def: 0.9, spd: 1.0, color: '#c83c3c', dark: '#8a2424', trim: '#ffd23f', ego: 'heatRes', robe: true },
+  cloth: { name: '布の服', hp: 0.6, def: 0.4, spd: 1.08, color: '#c9b79c', dark: '#8f7d62', traits: ['nimble'], grow: { hp: 0.7, def: 0.5, spd: 1.5 } },
+  robe: { name: 'ローブ', hp: 0.9, def: 0.5, spd: 1.12, color: '#4a5bd1', dark: '#2e3a8f', traits: ['mana'], grow: { hp: 1.2, def: 0.6 } },
+  leather: { name: '革の鎧', hp: 1.0, def: 0.9, spd: 1.0, color: '#9a6236', dark: '#6b4423', traits: ['tough'], grow: { hp: 1.2, def: 1.2 } },
+  chain: { name: '鎖かたびら', hp: 1.2, def: 1.2, spd: 0.93, metal: true, traits: ['arrowGuard'], grow: { hp: 0.8, def: 1.4 } },
+  plate: { name: '板金鎧', hp: 1.5, def: 1.7, spd: 0.82, metal: true, traits: ['heavy'], grow: { hp: 0.7, def: 1.7 } },
+  fur: { name: '毛皮のコート', hp: 1.1, def: 0.8, spd: 0.95, color: '#a07850', dark: '#6b4a2b', trim: '#f4efe6', ego: 'coldRes', grow: { hp: 1.5, def: 0.8 } },
+  flame: { name: '耐火のマント', hp: 0.9, def: 0.9, spd: 1.0, color: '#c83c3c', dark: '#8a2424', trim: '#ffd23f', ego: 'heatRes', robe: true, grow: { hp: 0.8, def: 1.5 } },
 };
+
+const GROW_LABELS = { atk: '攻撃', speed: '攻撃速度', range: '射程', hp: 'HP', def: '防御', spd: '移動速度' };
+
+function growOf(it, stat) {
+  const b = (it.kind === 'weapon' ? WEAPON_BASES : ARMOR_BASES)[it.base];
+  return (b.grow && b.grow[stat]) || 1;
+}
+
+// 合成で伸びやすい／伸びにくい能力の一覧。射程・移動速度は元々伸びない種類（synthRangeGain 等が0）なら載せない
+function growMarks(it) {
+  if (!it || it.kind === 'tool') return [];
+  const stats = it.kind === 'weapon' ? ['atk', 'speed', 'range'] : ['hp', 'def', 'spd'];
+  const marks = [];
+  for (const s of stats) {
+    if (s === 'range' && !synthRangeGain(it)) continue;
+    if (s === 'spd' && !synthSpdGain(it)) continue;
+    const g = growOf(it, s);
+    const mark = g >= 1.4 ? '◎' : g >= 1.15 ? '○' : g <= 0.6 ? '✕' : g <= 0.85 ? '△' : '';
+    if (mark) marks.push({ label: GROW_LABELS[s], mark, good: g > 1 });
+  }
+  return marks;
+}
 
 const EGO_DEFS = {
   vision: { name: '視界上昇', desc: '視界+40', kind: 'armor', w: 3 },
@@ -131,7 +156,7 @@ function randomItem(lv, env) {
   tier = clamp(tier, 1, 10);
   const tools = Object.keys(TOOL_DEFS).filter(b => !TOOL_DEFS[b].fixed && TOOL_DEFS[b].minLv <= lv);
   if (tools.length && Math.random() < 0.1) return makeTool(weightedChoice(tools, b => toolWeight(b, lv)));
-  if (Math.random() < 0.5) return makeWeapon(choice(Object.keys(WEAPON_BASES)), tier);
+  if (Math.random() < 0.5) return makeWeapon(weightedChoice(Object.keys(WEAPON_BASES), b => WEAPON_BASES[b].rare || 1), tier);
   let base;
   if (env === 'cold' && Math.random() < 0.35) base = 'fur';
   else if (env === 'hot' && Math.random() < 0.35) base = 'flame';
@@ -173,24 +198,38 @@ function sellPrice(it) {
 }
 
 // ---------- 合成 ----------
-function synthCost(base, mat) {
-  return Math.round(15 * Math.pow(1.5, mat.tier - 1) * (1 + 0.2 * (base.synth || 0)));
+// ティアに関係なく一律。高ティアの素材ほど割高にならないようにする
+function synthCost(base) {
+  return Math.round(15 * (1 + 0.2 * (base.synth || 0)));
 }
 
 // 攻撃・HP・防御は素材の10%を加算。射程・攻撃速度は合成元の基本値の2%、移動速度は+0.5%ずつ。
 // いずれも合成元のティア倍率が掛かる（エゴは引き継がない）
+// 射程・移動速度は、その種類の基本値が基準を超えている分だけ伸びる（基準以下の種類は伸びない、マイナスにはならない）
+// 射程：基準30（短剣・剣・斧・槍はほぼ0、弓・杖が伸びる）／移動速度：基準±0%（布の服・ローブだけが伸びる）
+const SYNTH_RANGE_BASE = 30;
+function synthRangeGain(base) {
+  const r = WEAPON_BASES[base.base].range * (1 + 0.02 * (base.tier - 1));
+  return Math.max(0, r - SYNTH_RANGE_BASE) * 0.03;
+}
+function synthSpdGain(base) {
+  return Math.max(0, ARMOR_BASES[base.base].spd - 1) * 0.05;
+}
+
 function synthResult(base, mat) {
   const r = Object.assign({}, base);
   const m = synthTierMul(base.tier);
   if (base.kind === 'weapon') {
     const b = WEAPON_BASES[base.base];
-    r.atk = round1(base.atk + mat.atk * 0.1 * m);
-    r.range = round1(base.range + b.range * (1 + 0.02 * (base.tier - 1)) * 0.02 * m);
-    r.speed = Math.round((base.speed + b.speed * (1 + 0.03 * (base.tier - 1)) * 0.02 * m) * 1000) / 1000;
+    const g = s => growOf(base, s) * m;
+    r.atk = round1(base.atk + mat.atk * 0.1 * g('atk'));
+    r.range = round1(base.range + synthRangeGain(base) * g('range'));
+    r.speed = Math.round((base.speed + b.speed * (1 + 0.03 * (base.tier - 1)) * 0.02 * g('speed')) * 1000) / 1000;
   } else {
-    r.hp = round1(base.hp + mat.hp * 0.1 * m);
-    r.def = round1(base.def + mat.def * 0.1 * m);
-    r.spd = Math.round((base.spd + 0.005 * m) * 1000) / 1000;
+    const g = s => growOf(base, s) * m;
+    r.hp = round1(base.hp + mat.hp * 0.1 * g('hp'));
+    r.def = round1(base.def + mat.def * 0.1 * g('def'));
+    r.spd = Math.round((base.spd + synthSpdGain(base) * g('spd')) * 1000) / 1000;
   }
   r.synth = (base.synth || 0) + 1;
   return r;
@@ -250,6 +289,59 @@ function pickEnemyIndex(zoneLv, env) {
   return best;
 }
 
+// ---------- ペット ----------
+// ムチで攻撃した敵が（どんな手段でも）倒れた時に1回だけ判定する。攻撃回数では確率が上がらない
+const TAME_CHANCE = 0.02;
+// トドメを刺した敵の最大HP・攻撃・防御のこの割合がペットに加算される
+const PET_GROW_RATE = 0.01;
+
+// 牧舎：連れ歩き枠（S.pet）とは別にペットを預けておく場所。最初は建っていない
+const RANCH_BUILD_COST = 2000;
+const RANCH_START_SLOTS = 2;
+const RANCH_MAX_SLOTS = 20;
+function ranchSlotCost() { return 1000 * (S.ranch.slots - 1); }
+
+// 能力は元の敵と同じ式（HPだけ2倍）から始まり、倒した敵の能力を少しずつ取り込んで育つ
+function makePet(idx, m = 1) {
+  const d = ENEMY_DEFS[idx], L = d.lv;
+  return {
+    uid: nextUid(), idx, name: d.name, kills: 0,
+    hp: round1(32 * Math.pow(1.45, L - 1) * d.hpMul * m),
+    atk: round1(5 * Math.pow(1.4, L - 1) * d.atkMul * m),
+    def: round1(Math.pow(1.35, L - 1) * m),
+  };
+}
+
+function petStats(pet) {
+  const d = ENEMY_DEFS[pet.idx];
+  return { maxHp: Math.round(pet.hp), atk: pet.atk, def: pet.def, range: d.range, interval: d.interval, speed: d.speed };
+}
+
+function petStatText(pet) {
+  const ps = petStats(pet);
+  return `HP${ps.maxHp} / 攻撃${round1(ps.atk)} / 防御${round1(ps.def)} / 範囲${ps.range}`;
+}
+
+// 増えた量を返す
+function growPet(pet, e) {
+  const gain = { hp: e.maxHp * PET_GROW_RATE, atk: e.atk * PET_GROW_RATE, def: e.edef * PET_GROW_RATE };
+  pet.hp = round1(pet.hp + gain.hp);
+  pet.atk = Math.round((pet.atk + gain.atk) * 100) / 100;
+  pet.def = Math.round((pet.def + gain.def) * 100) / 100;
+  pet.kills++;
+  return gain;
+}
+
+function ranchHasRoom() { return !!S.ranch && S.ranch.pets.length < S.ranch.slots; }
+// 連れ歩き枠が埋まっていて牧舎にも空きが無ければ、新しいペットは仲間にならない
+function canTame() { return !S.pet || ranchHasRoom(); }
+
+// 旧データ：Lv制だったペットを、そのLvの強さの能力値に置き換える
+function migratePet(pet) {
+  if (!pet || pet.lv === undefined) return pet;
+  return Object.assign(makePet(pet.idx, 1 + 0.12 * (pet.lv - 1)), { name: pet.name });
+}
+
 // ---------- 状態異常 ----------
 const STATUS_DEFS = {
   poison: { name: '毒', color: '#d08cff' },
@@ -263,14 +355,25 @@ const STATUS_DEFS = {
 // ---------- 行動タスク ----------
 const HP_STEPS = [10, 20, 30, 40, 50, 60, 70, 80, 90];
 
-// 数値で比べる条件。キーは `${type}_${le|ge}_${値}`（例：hp_le_50, steps_ge_100）
+// 数値で比べる条件。キーは `${type}_${le|ge}_${値}`（例：hp_le_50, area_ge_3）
 const NUM_CONDS = {
   hp: { name: 'HP', values: HP_STEPS, unit: '%', def: 50, label: (v, op) => `HPが${v}%${op === 'le' ? '以下' : '以上'}` },
   gold: { name: '稼いだゴールド', values: [10, 20, 50, 100, 200, 500, 1000, 2000, 5000], unit: 'ゴールド', def: 100, label: (v, op) => `稼いだゴールドが${v}${op === 'le' ? '以下' : '以上'}` },
   items: { name: '拾ったアイテム', values: [1, 2, 3, 5, 10, 15, 20, 30], unit: '個', def: 5, label: (v, op) => `拾ったアイテムが${v}個${op === 'le' ? '以下' : '以上'}` },
   kills: { name: '倒した敵', values: [1, 3, 5, 10, 20, 30, 50, 100], unit: '体', def: 10, label: (v, op) => `倒した敵が${v}体${op === 'le' ? '以下' : '以上'}` },
-  steps: { name: '城から', values: [10, 20, 30, 50, 75, 100, 150, 200], unit: '歩', def: 50, within: true, label: (v, op) => `城から${v}歩${op === 'le' ? '以内' : '以上'}` },
+  area: { name: '今いるエリア', values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], fmt: v => `Lv${v}`, def: 3, label: (v, op) => `今いるエリアがLv${v}${op === 'le' ? '以下' : '以上'}` },
+  pet: { name: 'ペットとの距離', values: [1, 2, 3, 5, 8, 12, 20], unit: '歩', def: 5, within: true, label: (v, op) => `ペットとの距離が${v}歩${op === 'le' ? '以内' : '以上'}` },
 };
+
+// 旧データ：「城から〜歩」の条件を、その距離に近いエリアLvの条件へ置き換える
+function migrateStepConds() {
+  for (const r of allRules()) {
+    const m = r.cond.match(/^steps_(le|ge)_(\d+)$/);
+    if (!m) continue;
+    const lv = m[1] === 'ge' ? clamp(Math.round((+m[2] - 10) / 24) + 1, 1, 10) : levelFromDist(+m[2]);
+    r.cond = `area_${m[1]}_${lv}`;
+  }
+}
 
 function parseNumCond(key) {
   const m = key.match(/^([a-z]+)_(le|ge)_(\d+)$/);
@@ -306,6 +409,8 @@ function actLabel(key) {
   if (key === 'pile') return '遺失物に向かって進む';
   if (key === 'move') return 'ターゲットに向かって進む';
   if (key === 'attack') return 'ターゲットを攻撃';
+  if (key === 'roam') return '周辺を散策する';
+  if (key === 'wait') return '待つ';
   if (key.startsWith('dir_')) return `${DIRS[+key.slice(4)]}に向かって進む`;
   if (key.startsWith('tool_')) return `道具${+key.slice(5) + 1}を使用`;
   return key;
@@ -319,6 +424,10 @@ function condHasTarget(cond) {
 // pileTaken: 出撃中に遺失物を拾ったか / pat: そのタスクが属するパターン
 function ruleIssue(rule, equip, pileTaken, pat) {
   const { cond, act } = rule;
+  if (act === 'wait' || cond.startsWith('pet_')) {
+    if (!S.pet) return 'ペットがいないため、この行は無視されます';
+    if (G && G.pet && G.pet.dead) return 'ペットが倒れて城に戻ったため、この行は無視されます';
+  }
   if (act.startsWith('pat_')) {
     const to = act.slice(4);
     if (to === pat) return `${patternName(to)}の中なので、すでに開始済みです。この行は無視されます`;
@@ -349,7 +458,7 @@ function defaultRules(k) {
   if (k === 'A') {
     return [
       { cond: 'hp_le_50', act: 'pat_R' },
-      { cond: 'steps_ge_50', act: 'pat_R' },
+      { cond: 'area_ge_3', act: 'pat_R' },
       { cond: 'items_ge_5', act: 'pat_R' },
       { cond: 'pile_taken', act: 'pat_R' },
       { cond: 'inrange', act: 'attack' },
@@ -386,7 +495,7 @@ function returnIssues() {
   }
   list.forEach((r, i) => {
     if (r.cond !== 'always' || (homeIdx >= 0 && i > homeIdx)) return;
-    if (r.act.startsWith('dir_')) {
+    if (r.act.startsWith('dir_') || r.act === 'roam' || (r.act === 'wait' && S.pet)) {
       issues.push(`${i + 1}番目「${condLabel(r.cond)} → ${actLabel(r.act)}」が常に実行されるため、城に向かいません。`);
     } else if (r.act.startsWith('pat_') && r.act !== 'pat_R' && S.patterns[r.act.slice(4)].length) {
       issues.push(`${i + 1}番目「${condLabel(r.cond)} → ${actLabel(r.act)}」で、すぐに別のパターンへ切り替わってしまいます。`);
@@ -420,6 +529,9 @@ function newSave() {
     inv: [],
     storage: [],
     pile: null,
+    pet: null,
+    ranch: null,
+    ranchUnlocked: false,
     stats: { sorties: 0, returns: 0, deaths: 0, kills: 0, maxLv: 1 },
     sortie: null,
     lastDeath: null,
@@ -479,6 +591,9 @@ function loadGame() {
       S = s;
       if (typeof S.gold !== 'number') S.gold = 0;
       if (!Array.isArray(S.storage)) S.storage = [];
+      S.pet = migratePet(S.pet) || null;
+      if (S.ranch === undefined) S.ranch = null;
+      if (S.pet) S.ranchUnlocked = true;
       if (!S.patterns) {
         // 旧データ：1つだったタスク一覧をパターンAへ移し、帰還は帰城パターンに任せる
         S.patterns = defaultPatterns();
@@ -493,6 +608,7 @@ function loadGame() {
         if (r.act.startsWith('dir_') && +r.act.slice(4) % 2) r.act = `dir_${(+r.act.slice(4) + 1) % 16}`;
       }
       migrateTools();
+      migrateStepConds();
       if (!S.sortie) refillPotion();
       return;
     }

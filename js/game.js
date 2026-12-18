@@ -55,11 +55,12 @@ function startSortie() {
     left: false, pattern: 'A', activeRule: -1, target: null, time: 0,
     spawnT: 0, zoneT: 0, zoneLv: 1, maxLv: 1, kills: 0, saveT: 3, hudT: 0,
     hudDirty: true, logDirty: true, ending: null,
-    gold: 0, status: newStatus(), tickT: 1, regenT: 3, pileTaken: false,
+    gold: 0, status: newStatus(), tickT: 1, regenT: 3, pileTaken: false, roam: null, tamed: [],
     hits: [], lastHit: null, poisoner: null, deathReport: null,
     env: infoAt(CASTLE_X, CASTLE_Y + 30), curSpeed: st.speed, speedMul: 1,
   };
   if (S.pile) G.items.push({ isItem: true, pile: true, x: S.pile.x, y: S.pile.y, bob: 0, _d: 0 });
+  G.pet = S.pet ? spawnPet(G.player.x - 14, G.player.y) : null;
   S.message = null;
   S.stats.sorties++;
   S.sortie = { x: G.player.x, y: G.player.y };
@@ -106,7 +107,12 @@ function finishSortie() {
       html += '<br><button class="report-btn" data-report>倒れた原因とアドバイスを聞く</button>';
     }
   }
+  if (G.tamed.length) html += `<br>仲間になったペット：<span class="pet-line">${G.tamed.map(escapeHtml).join('、')}</span>`;
   html += `<br><small>撃破 ${G.kills}体 ／ 最深 Lv${G.maxLv}</small>`;
+  if (G.tamed.length && !S.ranchUnlocked) {
+    S.ranchUnlocked = true;
+    S.ranchIntro = true;
+  }
   S.stats.kills += G.kills;
   S.stats.maxLv = Math.max(S.stats.maxLv, G.maxLv);
   S.sortie = null;
@@ -179,6 +185,7 @@ function update(dt) {
   }
   updatePlayer(dt);
   if (G.ending) return;
+  updatePet(dt);
   updateEnemies(dt);
   updateStatus(dt);
   if (p.hp <= 0) handleZeroHp();
@@ -245,6 +252,7 @@ function updatePlayer(dt) {
 
 function switchPattern(to) {
   G.pattern = to;
+  G.roam = null;
   G.activeRule = -1;
   G.hudDirty = true;
   addLog(`${patternName(to)}の行動を開始した`);
@@ -259,7 +267,8 @@ function evalCond(cond) {
       gold: () => G.gold,
       items: () => G.bag.length,
       kills: () => G.kills,
-      steps: () => Math.round(wdist(p.x, p.y, CASTLE_X, CASTLE_Y) / TILE),
+      area: () => infoAt(p.x, p.y).lv,
+      pet: () => G.pet ? Math.round(wdist(p.x, p.y, G.pet.x, G.pet.y) / TILE) : Infinity,
     }[num.type]();
     return (num.op === 'le' ? cur <= num.v : cur >= num.v) ? { target: null } : null;
   }
@@ -284,6 +293,13 @@ function evalCond(cond) {
 
 function doAction(act, target, dt) {
   const p = G.player;
+  // 散策の基準エリアは、敵やアイテムを追う・道具を使う間だけ保ち、自分から別の場所へ向かったら決め直す
+  if (act === 'castle' || act === 'pile' || act.startsWith('dir_')) G.roam = null;
+  if (act === 'roam') {
+    roam(dt);
+    return true;
+  }
+  if (act === 'wait') return true;
   if (act === 'castle') {
     moveToward(CASTLE_X, CASTLE_Y, dt, 0);
     return true;
@@ -341,6 +357,71 @@ function moveDir(ux, uy, dt) {
   p.moving = true;
 }
 
+// ---------- 散策 ----------
+// 散策を始めた場所と同じLv・同じ地形のタイル群を「エリア」とみなし、その中を歩き回る
+const ROAM_SEARCH = 48;
+
+function inRoamArea(x, y) {
+  const i = infoAt(x, y);
+  return i.lv === G.roam.lv && i.biome === G.roam.biome;
+}
+
+function roamPathOk(x0, y0, x1, y1) {
+  const dx = wdelta(x0, x1), dy = wdelta(y0, y1);
+  const n = Math.max(2, Math.ceil(Math.hypot(dx, dy) / TILE));
+  for (let k = 1; k <= n; k++) if (!inRoamArea(x0 + dx * k / n, y0 + dy * k / n)) return false;
+  return true;
+}
+
+function pickRoamGoal() {
+  const p = G.player;
+  for (let k = 0; k < 24; k++) {
+    const a = rand(0, Math.PI * 2), d = rand(4, 10) * TILE;
+    const x = wrap(p.x + Math.cos(a) * d), y = wrap(p.y + Math.sin(a) * d);
+    if (roamPathOk(p.x, p.y, x, y)) return { x, y };
+  }
+  return null;
+}
+
+function nearestRoamTile() {
+  const p = G.player, r = G.roam;
+  const ptx = Math.floor(wrap(p.x) / TILE), pty = Math.floor(wrap(p.y) / TILE);
+  let best = null, bd = Infinity;
+  const check = (dx, dy) => {
+    const i = tileInfo(ptx + dx, pty + dy);
+    const d = Math.hypot(dx, dy);
+    if (i.lv === r.lv && i.biome === r.biome && d < bd) { bd = d; best = { x: wrap(p.x + dx * TILE), y: wrap(p.y + dy * TILE) }; }
+  };
+  for (let n = 1; n <= ROAM_SEARCH && !best; n++) {
+    for (let d = -n; d <= n; d++) { check(d, -n); check(d, n); }
+    for (let d = -n + 1; d < n; d++) { check(-n, d); check(n, d); }
+  }
+  return best;
+}
+
+function roam(dt) {
+  const p = G.player;
+  if (!G.roam) {
+    const i = infoAt(p.x, p.y);
+    G.roam = { lv: i.lv, biome: i.biome, goal: null, back: null, t: 0 };
+  }
+  const r = G.roam;
+  r.t -= dt;
+  if (!inRoamArea(p.x, p.y)) {
+    // 敵やアイテムを追ってエリアを出たときは、いちばん近いエリア内の地点まで戻る
+    if (!r.back || r.t <= 0) { r.back = nearestRoamTile(); r.goal = null; r.t = 8; }
+    if (r.back) { moveToward(r.back.x, r.back.y, dt, 0); return; }
+    G.roam = null;
+    return;
+  }
+  r.back = null;
+  if (r.t <= 0 || (r.goal && wdist(p.x, p.y, r.goal.x, r.goal.y) < 2)) {
+    r.goal = pickRoamGoal();
+    r.t = r.goal ? 6 : 0.5;
+  }
+  if (r.goal) moveToward(r.goal.x, r.goal.y, dt, 0);
+}
+
 const CLOSE_WEAK_DIST = 12;
 const CLEAVE_RADIUS = 24;
 const KNOCKBACK = 12;
@@ -377,6 +458,7 @@ function hitEnemy(e) {
   const p = G.player, st = G.st, tr = st.trait;
   if (st.proj) G.fx.push({ type: st.proj, x: p.x, y: p.y - 5, tx: e.x, ty: e.y - 5, t: 0, dur: 0.16 });
   else G.fx.push({ type: 'slash', x: e.x, y: e.y - 5, t: 0, dur: 0.18, face: p.face });
+  if (tr.tame) e.whipped = true;
   let dmg = calcDmg(st.atk, tr.magic ? 0 : e.edef);
   const crit = tr.crit && Math.random() < 0.25;
   if (crit) dmg *= 2;
@@ -411,7 +493,127 @@ function damageEnemy(e, dmg, crit, color) {
     if (Math.random() < 0.15 + e.lv * 0.01) {
       G.items.push({ isItem: true, x: e.x, y: e.y, item: randomItem(e.lv, infoAt(e.x, e.y).env), bob: 0, _d: 0 });
     }
+    if (e.whipped && canTame() && Math.random() < TAME_CHANCE) tameEnemy(e);
   }
+}
+
+// ---------- ペット ----------
+const PET_FOLLOW = 14;
+const PET_LEASH = 90;
+const PET_ASSIST = 70;
+
+function spawnPet(x, y) {
+  const d = ENEMY_DEFS[S.pet.idx], st = petStats(S.pet);
+  return {
+    isPet: true, idx: S.pet.idx, d, st, x: wrap(x), y: wrap(y), hp: st.maxHp, maxHp: st.maxHp,
+    r: Math.round(enemySprites(S.pet.idx).r[0].width * d.scale * 0.35),
+    cd: 0, face: 1, anim: 0, flash: 0, lunge: 0, dead: false, target: null, regenT: 1,
+  };
+}
+
+function tameEnemy(e) {
+  const pet = makePet(e.idx);
+  G.tamed.push(pet.name);
+  G.fx.push({ type: 'revive', x: e.x, y: e.y - 5, t: 0, dur: 0.8 });
+  if (!S.pet) {
+    S.pet = pet;
+    G.pet = spawnPet(e.x, e.y);
+    addText(e.x, e.y - 22, 'ペットになった！', '#9affb0');
+    addLog(`${e.d.name}がペットになった！`);
+  } else {
+    S.ranch.pets.push(pet);
+    addText(e.x, e.y - 22, '牧舎へ送った！', '#9affb0');
+    addLog(`${e.d.name}が仲間になり、牧舎へ送られた`);
+  }
+  G.hudDirty = true;
+  saveGame();
+}
+
+function movePet(tx, ty, speed, stop, dt) {
+  const pet = G.pet;
+  const dx = wdelta(pet.x, tx), dy = wdelta(pet.y, ty), d = Math.hypot(dx, dy);
+  if (d <= stop + 0.5) return;
+  const step = Math.min(speed * dt, d - stop);
+  pet.x = wrap(pet.x + dx / d * step);
+  pet.y = wrap(pet.y + dy / d * step);
+  if (Math.abs(dx) > 0.3) pet.face = dx > 0 ? 1 : -1;
+  pet.anim += dt;
+}
+
+// 勇者の近くにいる敵と戦い、敵がいなければ勇者の後ろをついていく
+function updatePet(dt) {
+  const pet = G.pet;
+  if (!pet || pet.dead) return;
+  const p = G.player, ps = pet.st;
+  pet.cd -= dt;
+  pet.flash = Math.max(0, pet.flash - dt);
+  pet.lunge = Math.max(0, pet.lunge - dt);
+  let dp = wdist(pet.x, pet.y, p.x, p.y);
+  if (dp > 400) {
+    pet.x = wrap(p.x - p.face * PET_FOLLOW); pet.y = p.y; pet.target = null;
+    dp = PET_FOLLOW;
+  }
+  let tgt = pet.target;
+  if (tgt && (tgt.dead || dp > PET_LEASH || wdist(tgt.x, tgt.y, p.x, p.y) > PET_ASSIST + 30)) tgt = null;
+  if (!tgt && dp <= PET_LEASH) {
+    let bd = Infinity;
+    for (const e of G.enemies) {
+      if (e.dead || wdist(e.x, e.y, p.x, p.y) > PET_ASSIST) continue;
+      const d = wdist(e.x, e.y, pet.x, pet.y);
+      if (d < bd) { bd = d; tgt = e; }
+    }
+  }
+  pet.target = tgt;
+  if (tgt) {
+    const dx = wdelta(pet.x, tgt.x), d = wdist(pet.x, pet.y, tgt.x, tgt.y);
+    if (d - pet.r - tgt.r <= ps.range) {
+      if (Math.abs(dx) > 0.5) pet.face = dx > 0 ? 1 : -1;
+      if (pet.cd <= 0) petAttack(tgt);
+    } else {
+      movePet(tgt.x, tgt.y, ps.speed, pet.r + tgt.r + ps.range - 1, dt);
+    }
+    return;
+  }
+  movePet(p.x, p.y, Math.max(ps.speed, G.st.speed * 1.15) * (dp > 50 ? 1.3 : 1), PET_FOLLOW, dt);
+  pet.regenT -= dt;
+  if (pet.regenT <= 0) {
+    pet.regenT = 1;
+    pet.hp = Math.min(pet.maxHp, pet.hp + Math.max(1, Math.round(pet.maxHp * 0.02)));
+  }
+}
+
+function petAttack(e) {
+  const pet = G.pet;
+  pet.cd = pet.st.interval;
+  if (pet.d.ranged) G.fx.push({ type: pet.d.ranged, x: pet.x, y: pet.y - 5, tx: e.x, ty: e.y - 5, t: 0, dur: 0.22 });
+  else pet.lunge = 0.15;
+  damageEnemy(e, calcDmg(pet.st.atk, e.edef), false, '#9affb0');
+  if (!e.dead) return;
+  const gain = growPet(S.pet, e);
+  const before = pet.maxHp;
+  pet.st = petStats(S.pet);
+  pet.maxHp = pet.st.maxHp;
+  pet.hp += pet.maxHp - before;
+  addText(pet.x, pet.y - 22, `攻撃+${round1(gain.atk)}`, '#9affb0');
+  G.hudDirty = true;
+}
+
+function enemyAttackPet(e) {
+  const pet = G.pet;
+  e.cd = e.d.interval;
+  const dmg = calcDmg(e.atk, pet.st.def);
+  pet.hp -= dmg;
+  pet.flash = 0.15;
+  addText(pet.x, pet.y - 14, String(dmg), '#ffb0b0');
+  if (e.d.ranged) G.fx.push({ type: e.d.ranged, x: e.x, y: e.y - 5, tx: pet.x, ty: pet.y - 5, t: 0, dur: 0.22 });
+  else e.lunge = 0.15;
+  if (pet.hp > 0) return;
+  pet.hp = 0;
+  pet.dead = true;
+  pet.target = null;
+  G.fx.push({ type: 'puff', x: pet.x, y: pet.y - 4, t: 0, dur: 0.35 });
+  addLog(`ペットの${S.pet.name}は倒れて城に戻った`);
+  G.hudDirty = true;
 }
 
 function enemyAttack(e) {
@@ -431,7 +633,11 @@ function enemyAttack(e) {
   p.flash = 0.15;
   addText(p.x, p.y - 16, String(dmg), '#ff5a5a');
   const label = `${e.d.name}（Lv${e.lv}）の${ATTACK_NAMES[e.d.name] || '攻撃'}`;
-  recordHit(label, dmg, 'enemy', { lv: e.lv, effect: e.d.effect || null });
+  const curRule = S.patterns[G.pattern][G.activeRule];
+  recordHit(label, dmg, 'enemy', {
+    lv: e.lv, effect: e.d.effect || null, enemy: e.d.name, eRange: e.d.range, eSpeed: e.d.speed,
+    retreating: G.pattern === 'R' || (!!curRule && curRule.act === 'castle'),
+  });
   if (e.d.ranged) G.fx.push({ type: e.d.ranged, x: e.x, y: e.y - 5, tx: p.x, ty: p.y - 5, t: 0, dur: 0.22 });
   else e.lunge = 0.15;
   switch (e.d.effect) {
@@ -582,6 +788,7 @@ function pickup(it) {
 function updateEnemies(dt) {
   const p = G.player;
   const playerSafe = wdist(p.x, p.y, CASTLE_X, CASTLE_Y) < SANCTUARY;
+  let pet = G.pet && !G.pet.dead ? G.pet : null;
   for (const e of G.enemies) {
     if (e.dead) continue;
     e.cd -= dt;
@@ -598,7 +805,10 @@ function updateEnemies(dt) {
       }
     }
     if (e.slowT > 0) e.slowT -= dt;
-    const dx = wdelta(e.x, p.x), dy = wdelta(e.y, p.y), d = Math.hypot(dx, dy) || 0.001;
+    // 勇者とペットのうち近い方を狙う
+    let tx = p.x, ty = p.y, tr = PLAYER_R, atPet = false;
+    if (pet && wdist(e.x, e.y, pet.x, pet.y) < wdist(e.x, e.y, p.x, p.y)) { tx = pet.x; ty = pet.y; tr = pet.r; atPet = true; }
+    const dx = wdelta(e.x, tx), dy = wdelta(e.y, ty), d = Math.hypot(dx, dy) || 0.001;
     if (playerSafe) e.chasing = false;
     else if (d < e.d.sight) e.chasing = true;
     else if (d > e.d.sight * 1.8) e.chasing = false;
@@ -606,8 +816,11 @@ function updateEnemies(dt) {
     let mx = 0, my = 0, sp = e.d.speed * (e.slowT > 0 ? 0.6 : 1);
     if (e.chasing) {
       e.face = dx >= 0 ? 1 : -1;
-      if (d - PLAYER_R - e.r <= e.d.range) {
-        if (e.cd <= 0) enemyAttack(e);
+      if (d - tr - e.r <= e.d.range) {
+        if (e.cd <= 0) {
+          if (atPet) enemyAttackPet(e); else enemyAttack(e);
+          if (pet && pet.dead) pet = null;
+        }
       } else {
         mx = dx / d; my = dy / d;
       }
@@ -718,6 +931,15 @@ function render() {
     e._sx = sx; e._sy = sy;
     list.push({ y: sy, draw: () => drawEnemy(ctx, e, sx, sy) });
   }
+  const pet = G.pet;
+  if (pet) {
+    pet._sx = undefined;
+    const [sx, sy] = scr(pet.x, pet.y);
+    if (!pet.dead && visible(sx, sy, 30)) {
+      pet._sx = sx; pet._sy = sy;
+      list.push({ y: sy, draw: () => drawEnemy(ctx, pet, sx, sy) });
+    }
+  }
   list.push({ y: py, draw: () => drawPlayer(ctx, px, py) });
   list.sort((a, b) => a.y - b.y);
   for (const o of list) o.draw();
@@ -789,7 +1011,7 @@ function drawEnemy(ctx, e, sx, sy) {
     const bw = Math.max(12, w);
     const bx = Math.round(sx - bw / 2), by = sy - h - 4;
     ctx.fillStyle = OUTLINE; ctx.fillRect(bx - 1, by - 1, bw + 2, 3);
-    ctx.fillStyle = '#e04848'; ctx.fillRect(bx, by, Math.max(0, Math.round(bw * e.hp / e.maxHp)), 1);
+    ctx.fillStyle = e.isPet ? '#4fd16a' : '#e04848'; ctx.fillRect(bx, by, Math.max(0, Math.round(bw * e.hp / e.maxHp)), 1);
   }
 }
 
@@ -928,6 +1150,16 @@ function renderOverlayText(scr, visible) {
     ctx.fillStyle = e.d.effect ? EFFECT_COLORS[e.d.effect] : e.chasing ? '#ff9a9a' : '#e8e8e8';
     ctx.fillText(`Lv${e.lv}`, e._sx * SCALE, y);
   }
+  const pet = G.pet;
+  if (pet && !pet.dead && pet._sx !== undefined) {
+    const h = Math.round(12 * pet.d.scale);
+    const y = (pet._sy - h - (pet.hp < pet.maxHp ? 8 : 4)) * SCALE;
+    const label = `♥${S.pet.name}`;
+    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    ctx.strokeText(label, pet._sx * SCALE, y);
+    ctx.fillStyle = '#9affb0';
+    ctx.fillText(label, pet._sx * SCALE, y);
+  }
 
   ctx.font = `bold ${Math.round(5 * SCALE)}px DotGothic16, monospace`;
   for (const t of G.texts) {
@@ -1000,7 +1232,10 @@ function updateHud() {
   $('#hud-info').innerHTML =
     `<div>エリア <b>Lv${G.zoneLv}</b> ${BIOMES[env.biome].name} ${envText}</div>` +
     `<div>城から ${steps > 2 ? dirName(dx, dy) + 'へ ' : ''}${steps}歩</div>` +
-    `<div>撃破 ${G.kills} ／ 拾った物 ${G.bag.length} ／ <span class="gold">${G.gold}ゴールド</span></div>`;
+    `<div>撃破 ${G.kills} ／ 拾った物 ${G.bag.length} ／ <span class="gold">${G.gold}ゴールド</span></div>` +
+    (G.pet ? `<div class="pet-line">♥${escapeHtml(S.pet.name)} ${G.pet.dead
+      ? '<span class="muted">（倒れて城に戻った）</span>'
+      : `HP ${Math.max(0, Math.ceil(G.pet.hp))} / ${G.pet.maxHp}`}</div>` : '');
 
   const s = G.status;
   const chips = Object.keys(STATUS_DEFS)

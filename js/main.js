@@ -12,7 +12,7 @@ function frame(now) {
       G.ending.t += dt;
       updateFx(dt);
       if (G.ending.t > 1.8) finishSortie();
-    } else if (gameSpeed > 0) {
+    } else if (gameSpeed > 0 && !confirmOpen) {
       acc += dt * gameSpeed;
       let n = 0;
       while (acc >= STEP && n < 30 && !G.ending) {
@@ -44,10 +44,11 @@ function init() {
   $('#add-rule').onclick = addRule;
   $('#reset-rules').onclick = resetRules;
   $('#wipe').onclick = () => {
-    if (!confirm('すべてのデータ（装備・所持品・記録）を消去して最初からやり直しますか？')) return;
-    newSave();
-    saveGame();
-    renderCastle();
+    gameConfirm('すべてのデータ（装備・所持品・記録）を消去して最初からやり直しますか？', () => {
+      newSave();
+      saveGame();
+      renderCastle();
+    }, { okLabel: '消去する', danger: true });
   };
   document.querySelectorAll('#inv-tabs button').forEach(b => {
     b.onclick = () => { invFilter = b.dataset.f; renderInventory(); };
@@ -69,19 +70,47 @@ function init() {
   $('#hud-rules').onclick = () => { if ($('#hud').classList.contains('rules-open')) toggleRules(); };
   $('#go-home').onclick = () => {
     if (!G || G.ending || G.pattern === 'R') return;
-    if (!S.patterns.R.length) { alert('帰城のタスクが1つもないため、切り替えられません。'); return; }
+    if (!S.patterns.R.length) { gameAlert('帰城のタスクが1つもないため、切り替えられません。'); return; }
     switchPattern('R');
   };
   $('#giveup').onclick = () => {
     if (!G || G.ending) return;
-    if (!confirm('あきらめて城に戻りますか？\n倒れた扱いになり、装備はこの場所に落とし、拾ったアイテムは失われます。')) return;
-    if (G && !G.ending) endSortie('giveup');
+    gameConfirm('あきらめて城に戻りますか？\n倒れた扱いになり、装備はこの場所に落とし、拾ったアイテムは失われます。', () => {
+      if (G && !G.ending) endSortie('giveup');
+    }, { okLabel: 'あきらめる', danger: true });
   };
   window.addEventListener('resize', () => { if (G) resizeField(); });
+  setupFoldablePanels();
 
   getMinimapBase();
   showCastle();
   requestAnimationFrame(frame);
+}
+
+// 城の中のパネルを見出しのクリックで折りたたむ。開閉状態はセーブとは別に保存する
+const FOLD_KEY = 'dotquest_fold_v1';
+const FOLDABLE_PANELS = ['rules-panel', 'equip-panel', 'inv-panel', 'storage-panel', 'ranch-panel'];
+
+function setupFoldablePanels() {
+  let folded = [];
+  try { folded = JSON.parse(localStorage.getItem(FOLD_KEY)) || []; } catch (e) { /* 壊れていれば全部開く */ }
+  for (const id of FOLDABLE_PANELS) {
+    const panel = $('#' + id), h2 = panel.querySelector('h2');
+    panel.classList.add('foldable');
+    const mark = el('span', 'fold-mark');
+    h2.appendChild(mark);
+    const apply = collapsed => {
+      panel.classList.toggle('collapsed', collapsed);
+      mark.textContent = collapsed ? '▶ 開く' : '▼ 閉じる';
+      h2.title = collapsed ? 'クリックで開く' : 'クリックで折りたたむ';
+    };
+    apply(folded.includes(id));
+    h2.onclick = () => {
+      apply(!panel.classList.contains('collapsed'));
+      const now = FOLDABLE_PANELS.filter(p => $('#' + p).classList.contains('collapsed'));
+      try { localStorage.setItem(FOLD_KEY, JSON.stringify(now)); } catch (e) { /* 保存不可の環境では無視 */ }
+    };
+  }
 }
 
 window.addEventListener('DOMContentLoaded', init);

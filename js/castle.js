@@ -18,6 +18,7 @@ function renderCastle() {
   renderEquip();
   renderSynth();
   renderInventory();
+  showRanchIntro();
 }
 
 function renderMessage() {
@@ -38,6 +39,38 @@ function showDeathReport(report) {
 
 function hideDeathReport() {
   $('#report-modal').classList.add('hidden');
+}
+
+// ゲーム内の確認メッセージ。表示中は冒険の進行を止める（main.js の frame 参照）
+let confirmOpen = false;
+function gameConfirm(text, onOk, opt = {}) {
+  const modal = $('#confirm-modal'), ok = $('#confirm-ok'), cancel = $('#confirm-cancel');
+  $('#confirm-text').textContent = text;
+  ok.textContent = opt.okLabel || 'OK';
+  ok.className = opt.danger ? 'danger' : 'primary';
+  cancel.classList.toggle('hidden', !!opt.alert);
+  cancel.textContent = opt.cancelLabel || 'やめる';
+  const close = run => {
+    modal.classList.add('hidden');
+    confirmOpen = false;
+    document.removeEventListener('keydown', onKey);
+    if (run) run();
+  };
+  const onKey = e => {
+    if (e.key === 'Escape') close(opt.onCancel);
+    else if (e.key === 'Enter') { e.preventDefault(); close(onOk); }
+  };
+  ok.onclick = () => close(onOk);
+  cancel.onclick = () => close(opt.onCancel);
+  modal.onclick = e => { if (e.target === modal) close(opt.onCancel); };
+  document.addEventListener('keydown', onKey);
+  confirmOpen = true;
+  modal.classList.remove('hidden');
+  ok.focus({ preventScroll: true });
+}
+
+function gameAlert(text) {
+  gameConfirm(text, null, { alert: true });
 }
 
 function renderRecords() {
@@ -65,13 +98,13 @@ function plainSelect(entries, val, onChange) {
 // 条件・行動のキー（hp_le_50 / dir_4 など）を、種類＋詳細の選択欄に分けて編集する
 const COND_TYPES = [
   ['hp', 'HP'], ['inrange', '攻撃範囲内に'], ['see', '視界内に'],
-  ['gold', '稼いだゴールド'], ['items', '拾ったアイテム'], ['kills', '倒した敵'], ['steps', '城から'],
+  ['gold', '稼いだゴールド'], ['items', '拾ったアイテム'], ['kills', '倒した敵'], ['area', '今いるエリア'], ['pet', 'ペットとの距離'],
   ['pile_taken', '遺失物を拾った'], ['always', '無条件'],
 ];
 const TARGET_KINDS = [['enemy', '敵'], ['item', 'アイテム'], ['any', '敵かアイテム']];
 const ACT_TYPES = [
   ['castle', '城に向かって進む'], ['pile', '遺失物に向かって進む'], ['move', 'ターゲットに向かって進む'],
-  ['attack', 'ターゲットを攻撃'], ['dir', '方角へ進む'], ['tool', '道具を使用'], ['pat', 'パターンを開始'],
+  ['attack', 'ターゲットを攻撃'], ['roam', '周辺を散策する'], ['wait', '待つ'], ['dir', '方角へ進む'], ['tool', '道具を使用'], ['pat', 'パターンを開始'],
 ];
 
 function parseCond(key) {
@@ -97,7 +130,7 @@ function condEditor(rule) {
   box.appendChild(plainSelect(COND_TYPES, p.type, type => set({ type, v: null })));
   const num = NUM_CONDS[p.type];
   if (num) {
-    box.appendChild(plainSelect(num.values.map(v => [String(v), `${v}${num.unit}`]), String(p.v), v => set({ v })));
+    box.appendChild(plainSelect(num.values.map(v => [String(v), num.fmt ? num.fmt(v) : `${v}${num.unit}`]), String(p.v), v => set({ v })));
     box.appendChild(plainSelect([['le', num.within ? '以内' : '以下'], ['ge', '以上']], p.op, op => set({ op })));
   }
   if (p.type === 'inrange' || p.type === 'see') box.appendChild(plainSelect(TARGET_KINDS, p.what, what => set({ what })));
@@ -203,9 +236,11 @@ function addRule() {
 }
 
 function resetRules() {
-  if (!confirm(`${patternName(editPattern)}の行動タスクを初期設定に戻しますか？`)) return;
-  S.patterns[editPattern] = defaultRules(editPattern);
-  commitRules();
+  const pat = editPattern;
+  gameConfirm(`${patternName(pat)}の行動タスクを初期設定に戻しますか？`, () => {
+    S.patterns[pat] = defaultRules(pat);
+    commitRules();
+  }, { okLabel: '初期設定に戻す' });
 }
 
 function renderRules() {
@@ -259,10 +294,12 @@ function renderCopySelect() {
   s.onchange = () => {
     const to = s.value;
     if (!to) return;
-    if (!confirm(`${patternName(editPattern)}の内容で、${patternName(to)}を上書きしますか？`)) { s.value = ''; return; }
-    S.patterns[to] = S.patterns[editPattern].map(r => Object.assign({}, r));
-    editPattern = to;
-    commitRules();
+    const from = editPattern;
+    gameConfirm(`${patternName(from)}の内容で、${patternName(to)}を上書きしますか？`, () => {
+      S.patterns[to] = S.patterns[from].map(r => Object.assign({}, r));
+      editPattern = to;
+      commitRules();
+    }, { okLabel: '上書きする', onCancel: () => { s.value = ''; } });
   };
 }
 
@@ -287,8 +324,15 @@ function traitHtml(it) {
   }).join('')}</div>`;
 }
 
+function growHtml(it) {
+  const marks = growMarks(it);
+  if (!marks.length) return '';
+  return `<div class="grows" title="合成元にした時の伸びやすさ（◎とても伸びる ○伸びる △伸びにくい ✕とても伸びにくい）">合成：${
+    marks.map(m => `<span class="${m.good ? 'up' : 'down'}">${m.label}${m.mark}</span>`).join(' ')}</div>`;
+}
+
 function itemBodyHtml(it) {
-  return `<div class="name">${itemNameHtml(it)}</div><div class="sub">${escapeHtml(itemStatText(it))}</div>${traitHtml(it)}${egoHtml(it)}`;
+  return `<div class="name">${itemNameHtml(it)}</div><div class="sub">${escapeHtml(itemStatText(it))}</div>${traitHtml(it)}${growHtml(it)}${egoHtml(it)}`;
 }
 
 function lockBtn(it) {
@@ -364,6 +408,126 @@ function renderEquip() {
     pile.className = 'hidden';
     pile.innerHTML = '';
   }
+  renderPet();
+  renderRanch();
+}
+
+// ---------- ペット・牧舎 ----------
+function petCard(pet, label, note) {
+  const row = el('div', 'slot pet-row');
+  row.appendChild(el('span', 'slot-label', label));
+  const ic = el('div', 'icon-box');
+  ic.innerHTML = `<img src="${spriteUrl(enemySprites(pet.idx).r[0])}" alt="">`;
+  row.appendChild(ic);
+  const body = el('div', 'slot-body');
+  body.innerHTML = `<div class="name pet-line">${escapeHtml(pet.name)} <small class="muted">（トドメ ${pet.kills}体）</small></div>` +
+    `<div class="sub">${escapeHtml(petStatText(pet))}</div>` + (note ? `<div class="sub muted">${escapeHtml(note)}</div>` : '');
+  row.appendChild(body);
+  const btns = el('div', 'inv-btns');
+  row.appendChild(btns);
+  return { row, btns };
+}
+
+function releaseBtn(pet, onRelease) {
+  const b = el('button', 'sub-btn danger', '逃がす');
+  b.onclick = () => gameConfirm(`ペットの${pet.name}を逃がしますか？ 元には戻せません。`, () => {
+    onRelease();
+    commitItems();
+  }, { okLabel: '逃がす', danger: true });
+  return b;
+}
+
+function renderPet() {
+  const box = $('#pet-info');
+  const pet = S.pet;
+  if (!pet && !S.ranchUnlocked) { box.className = 'hidden'; box.innerHTML = ''; return; }
+  box.className = '';
+  box.innerHTML = '';
+  if (!pet) {
+    box.appendChild(slotRow('ペット', null, S.ranch && S.ranch.pets.length ? '空き（牧舎から連れていくペットを選べます）' : '空き', null));
+    return;
+  }
+  const { row, btns } = petCard(pet, 'ペット', '出撃すると後ろをついてきて近くの敵と戦います。倒れても城に戻るだけです');
+  if (S.ranch) {
+    const b = el('button', 'sub-btn', '牧舎へ');
+    b.disabled = !ranchHasRoom();
+    b.title = b.disabled ? '牧舎に空きがありません' : '牧舎に預けます';
+    b.onclick = () => { S.ranch.pets.push(pet); S.pet = null; commitItems(); };
+    btns.appendChild(b);
+  }
+  btns.appendChild(releaseBtn(pet, () => { S.pet = null; }));
+  box.appendChild(row);
+}
+
+function buildRanch() {
+  if (S.ranch || S.gold < RANCH_BUILD_COST) return;
+  S.gold -= RANCH_BUILD_COST;
+  S.ranch = { slots: RANCH_START_SLOTS, pets: [] };
+  commitItems();
+}
+
+function renderRanch() {
+  const panel = $('#ranch-panel'), box = $('#ranch');
+  panel.classList.toggle('hidden', !S.ranchUnlocked);
+  if (!S.ranchUnlocked) return;
+  box.innerHTML = '';
+  if (!S.ranch) {
+    $('#ranch-count').textContent = '未建設';
+    box.appendChild(el('p', 'hint', `牧舎を建てると、連れ歩くペットとは別に${RANCH_START_SLOTS}匹まで預けておけます（枠は後から増やせます）。連れ歩き枠も牧舎もいっぱいだと、新しいペットは仲間になりません。`));
+    const b = el('button', 'primary', `牧舎を建てる（${RANCH_BUILD_COST}ゴールド）`);
+    b.disabled = S.gold < RANCH_BUILD_COST;
+    if (b.disabled) b.title = 'お金が足りません';
+    b.onclick = buildRanch;
+    box.appendChild(b);
+    return;
+  }
+  const r = S.ranch;
+  $('#ranch-count').textContent = `${r.pets.length} / ${r.slots}匹`;
+  if (!r.pets.length) box.appendChild(el('p', 'hint', '牧舎は空です。連れ歩き枠にペットがいる間に新しい敵を仲間にすると、ここへ送られます。'));
+  r.pets.forEach((pet, i) => {
+    const { row, btns } = petCard(pet, `${i + 1}`);
+    const take = el('button', 'sub-btn', S.pet ? '入れ替える' : '連れていく');
+    take.title = S.pet ? `連れ歩いている${S.pet.name}と入れ替えます` : '連れ歩き枠に入れます';
+    take.onclick = () => {
+      if (S.pet) r.pets[i] = S.pet; else r.pets.splice(i, 1);
+      S.pet = pet;
+      commitItems();
+    };
+    btns.appendChild(take);
+    btns.appendChild(releaseBtn(pet, () => { r.pets.splice(r.pets.indexOf(pet), 1); }));
+    box.appendChild(row);
+  });
+  const row = el('div', 'row-buttons');
+  const full = r.slots >= RANCH_MAX_SLOTS;
+  const cost = ranchSlotCost();
+  const add = el('button', '', full ? `枠は最大です（${RANCH_MAX_SLOTS}匹）` : `枠を1つ増やす（${cost}ゴールド）`);
+  add.disabled = full || S.gold < cost;
+  if (!full && S.gold < cost) add.title = 'お金が足りません';
+  add.onclick = () => gameConfirm(`${cost}ゴールドで牧舎の枠を${r.slots + 1}匹分に増やしますか？`, () => {
+    S.gold -= cost;
+    r.slots++;
+    commitItems();
+  }, { okLabel: '増やす' });
+  row.appendChild(add);
+  box.appendChild(row);
+}
+
+// 初めてペットを仲間にして城へ戻った時に1回だけ表示する
+function showRanchIntro() {
+  if (!S.ranchIntro) return;
+  S.ranchIntro = false;
+  saveGame();
+  const text = 'ペットが仲間になりました！\n\n' +
+    '連れ歩けるペットは1匹だけです。\n「牧舎」を建てると、連れ歩くペットとは別にペットを預けておけます。\n\n' +
+    '・連れ歩き中に新しい敵を仲間にすると、牧舎へ送られます\n' +
+    '・連れ歩き枠も牧舎もいっぱいだと、新しいペットは仲間になりません\n' +
+    '・牧舎のペットは、城でいつでも連れ歩くペットと入れ替えられます\n\n' +
+    `建設費：${RANCH_BUILD_COST}ゴールド（最初は${RANCH_START_SLOTS}匹分。枠はお金で増やせます）`;
+  if (S.gold >= RANCH_BUILD_COST) {
+    gameConfirm(text, buildRanch, { okLabel: '牧舎を建てる', cancelLabel: 'あとで' });
+  } else {
+    gameConfirm(`${text}\n\n所持金が足りないため、お金が貯まったら「牧舎」の欄から建てられます。`, null, { alert: true });
+  }
 }
 
 // ---------- 合成 ----------
@@ -429,7 +593,7 @@ function renderSynth() {
 
   const prev = el('div', 'synth-preview');
   if (base && mat) {
-    const cost = synthCost(base, mat);
+    const cost = synthCost(base);
     prev.innerHTML = `<div class="muted">${escapeHtml(itemDisplayName(base))} → ${escapeHtml(base.name)}+${(base.synth || 0) + 1}</div>` +
       synthPreviewHtml(base, mat) +
       (itemEgos(mat).length ? '<div class="muted">※素材の特殊能力は引き継がれません</div>' : '');
@@ -441,7 +605,7 @@ function renderSynth() {
   } else if (base && !matCount) {
     prev.innerHTML = '<div class="muted">素材にできる同じ種類の装備が所持品にありません。</div>';
   } else {
-    prev.innerHTML = '<div class="muted">攻撃・HP・防御は素材の10%が加算されます。射程・攻撃速度は合成元の基本値の2%、移動速度は+0.5%ずつ伸びます。合成元のティアが高いほど伸びが大きくなります（ティア1で等倍、ティア10で1.9倍）。武器は武器、防具は防具どうしのみ合成できます。</div>';
+    prev.innerHTML = '<div class="muted">攻撃・HP・防御は素材の10%が加算されます。攻撃速度は合成元の基本値の2%ずつ伸びます。射程は弓・杖などの射程が長い武器だけ、移動速度は布の服・ローブなどの身軽な防具だけが伸びます。合成元のティアが高いほど伸びが大きくなります（ティア1で等倍、ティア10で1.9倍）。装備の種類ごとに伸びやすい能力（◎○）と伸びにくい能力（△✕）があり、各装備の「合成：」欄に表示されます。武器は武器、防具は防具どうしのみ合成できます。</div>';
   }
   box.appendChild(prev);
 }
@@ -502,17 +666,24 @@ function sellItem(it, n) {
   if (it.locked) return;
   if (it.kind === 'tool') {
     const total = sellPrice(it) * n;
-    if (n > 1 && !confirm(`${it.name}を${n}個、${total}ゴールドで売却しますか？`)) return;
-    takeFromList(S.inv, it, n);
-    S.gold += total;
+    const sell = () => {
+      if (S.inv.indexOf(it) < 0 || it.locked) return;
+      takeFromList(S.inv, it, Math.min(n, it.count));
+      S.gold += total;
+      commitItems();
+    };
+    if (n > 1) gameConfirm(`${it.name}を${n}個、${total}ゴールドで売却しますか？`, sell, { okLabel: '売却する' });
+    else sell();
   } else {
     const price = sellPrice(it);
-    if (!confirm(`${itemDisplayName(it)}を${price}ゴールドで売却しますか？`)) return;
-    S.inv.splice(S.inv.indexOf(it), 1);
-    if (synthBaseUid === it.uid) synthBaseUid = null;
-    S.gold += price;
+    gameConfirm(`${itemDisplayName(it)}を${price}ゴールドで売却しますか？`, () => {
+      if (S.inv.indexOf(it) < 0 || it.locked) return;
+      S.inv.splice(S.inv.indexOf(it), 1);
+      if (synthBaseUid === it.uid) synthBaseUid = null;
+      S.gold += price;
+      commitItems();
+    }, { okLabel: '売却する' });
   }
-  commitItems();
 }
 
 function storeItem(it, n) {
@@ -553,10 +724,109 @@ function defaultToolSlot(it) {
   return empty > 0 ? empty : 1;
 }
 
+// ---------- まとめて売却 ----------
+let bulkMode = false;
+const bulkSel = new Map(); // uid → 売却する個数
+
+function bulkItems() {
+  return S.inv.filter(it => bulkSel.has(it.uid) && !it.locked);
+}
+
+function bulkTotal() {
+  return bulkItems().reduce((sum, it) => sum + sellPrice(it) * Math.min(bulkSel.get(it.uid), it.count || 1), 0);
+}
+
+function renderBulkBar() {
+  const bar = $('#bulk-bar');
+  bar.innerHTML = '';
+  bar.classList.toggle('on', bulkMode);
+  if (!S.inv.length && !bulkMode) return;
+  if (bulkMode) {
+    const items = bulkItems();
+    bar.appendChild(el('span', 'bulk-sum', `${items.length}件選択中 ／ 合計 `));
+    bar.lastChild.appendChild(el('b', 'gold', `${bulkTotal()}ゴールド`));
+    const all = el('button', 'sub-btn', '表示中をすべて選択');
+    all.title = 'ロック中のアイテムは選択されません';
+    all.onclick = () => {
+      for (const it of sortItems(S.inv, invFilter)) if (!it.locked) bulkSel.set(it.uid, it.count || 1);
+      renderInventory();
+    };
+    const none = el('button', 'sub-btn', '選択解除');
+    none.disabled = !items.length;
+    none.onclick = () => { bulkSel.clear(); renderInventory(); };
+    const sell = el('button', 'sub-btn sell', '選択したアイテムを売却');
+    sell.disabled = !items.length;
+    sell.onclick = sellSelected;
+    bar.append(all, none, sell);
+  }
+  const tg = el('button', 'sub-btn' + (bulkMode ? ' on' : ''), bulkMode ? 'まとめて売却を終える' : 'まとめて売却');
+  if (!bulkMode) tg.style.marginLeft = 'auto';
+  tg.onclick = () => { bulkMode = !bulkMode; bulkSel.clear(); renderInventory(); };
+  bar.appendChild(tg);
+}
+
+function sellSelected() {
+  const items = bulkItems();
+  if (!items.length) return;
+  const total = bulkTotal();
+  const names = items.map(it => it.kind === 'tool' ? `${it.name}×${Math.min(bulkSel.get(it.uid), it.count)}` : itemDisplayName(it));
+  const shown = names.slice(0, 8).join('、') + (names.length > 8 ? ` ほか${names.length - 8}件` : '');
+  gameConfirm(`${items.length}件のアイテムを、合計${total}ゴールドで売却しますか？\n\n${shown}`, () => {
+    for (const it of bulkItems()) {
+      const n = Math.min(bulkSel.get(it.uid), it.count || 1);
+      S.gold += sellPrice(it) * n;
+      if (it.kind === 'tool') takeFromList(S.inv, it, n);
+      else S.inv.splice(S.inv.indexOf(it), 1);
+      if (synthBaseUid === it.uid) synthBaseUid = null;
+    }
+    bulkSel.clear();
+    commitItems();
+  }, { okLabel: '売却する' });
+}
+
+function bulkRow(it, row) {
+  row.classList.add('bulk');
+  const cb = el('input', 'bulk-check');
+  cb.type = 'checkbox';
+  cb.checked = bulkSel.has(it.uid);
+  cb.disabled = !!it.locked;
+  row.prepend(cb);
+  if (it.locked) {
+    row.classList.add('locked');
+    row.title = 'ロック中のため売却できません';
+    return;
+  }
+  row.classList.toggle('selected', cb.checked);
+  const btns = el('div', 'inv-btns wrap');
+  if (it.kind === 'tool') {
+    const qty = qtyInput(it, () => { if (bulkSel.has(it.uid)) { bulkSel.set(it.uid, qty.get()); renderBulkBar(); } });
+    if (bulkSel.has(it.uid)) qty.el.querySelector('input').value = bulkSel.get(it.uid);
+    qty.el.onclick = e => e.stopPropagation();
+    btns.appendChild(qty.el);
+    row._qty = qty;
+  }
+  btns.appendChild(el('span', 'muted', `${sellPrice(it)}ゴールド${it.kind === 'tool' ? '/個' : ''}`));
+  row.appendChild(btns);
+  const toggle = () => {
+    if (bulkSel.has(it.uid)) bulkSel.delete(it.uid);
+    else bulkSel.set(it.uid, row._qty ? row._qty.get() : 1);
+    cb.checked = bulkSel.has(it.uid);
+    row.classList.toggle('selected', cb.checked);
+    renderBulkBar();
+  };
+  cb.onclick = e => { e.stopPropagation(); toggle(); };
+  row.onclick = toggle;
+}
+
 function renderInventory() {
   const box = $('#inventory');
+  const top = box.scrollTop;
   box.innerHTML = '';
   document.querySelectorAll('#inv-tabs button').forEach(b => b.classList.toggle('on', b.dataset.f === invFilter));
+  for (const uid of [...bulkSel.keys()]) if (!S.inv.some(it => it.uid === uid)) bulkSel.delete(uid);
+  if (!S.inv.length) bulkMode = false;
+  $('#inv-count').textContent = `${S.inv.length}種類`;
+  renderBulkBar();
   const list = sortItems(S.inv, invFilter);
   if (!list.length) {
     box.appendChild(el('p', 'muted', '所持品はありません。城の外で拾ったアイテムは、無事に城へ帰還すると持ち帰れます。'));
@@ -564,6 +834,7 @@ function renderInventory() {
   for (const it of list) {
     const row = el('div', 'inv-item');
     row.innerHTML = `<div class="icon-box"><img src="${iconUrl(it)}" alt=""></div><div class="slot-body">${itemBodyHtml(it)}${diffHtml(it)}</div>`;
+    if (bulkMode) { bulkRow(it, row); box.appendChild(row); continue; }
     const btns = el('div', 'inv-btns wrap');
     const isTool = it.kind === 'tool';
     const sb = el('button', 'sub-btn sell');
@@ -594,6 +865,7 @@ function renderInventory() {
     row.appendChild(btns);
     box.appendChild(row);
   }
+  box.scrollTop = top;
   renderStorage();
 }
 
