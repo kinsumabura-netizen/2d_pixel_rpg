@@ -319,8 +319,9 @@ function traitHtml(it) {
   const traits = itemTraits(it);
   if (!traits.length) return '';
   return `<div class="traits">${traits.map(t => {
-    const d = TRAIT_DEFS[t];
-    return `<span class="trait${d.bad ? ' bad' : ''}" title="${escapeHtml(d.desc)}">${escapeHtml(d.name)}：${escapeHtml(d.desc)}</span>`;
+    const d = TRAIT_DEFS[t], desc = d.desc(traitVal(t, it.tier));
+    const title = `${desc}（ティアが高いほど効果が上がります：ティア1で${d.desc(traitVal(t, 1))}／ティア10で${d.desc(traitVal(t, 10))}）`;
+    return `<span class="trait${d.bad ? ' bad' : ''}" title="${escapeHtml(title)}">${escapeHtml(d.name)}：${escapeHtml(desc)}</span>`;
   }).join('')}</div>`;
 }
 
@@ -547,7 +548,7 @@ function synthPreviewHtml(base, mat) {
     return `<div>${label} ${rd(a)}${suffix} → <b>${rd(b)}${suffix}</b>${diff ? ` <span class="up">(+${diff})</span>` : ''}</div>`;
   };
   if (base.kind === 'weapon') {
-    return row('攻撃', base.atk, r.atk) + row('範囲', base.range, r.range) + row('速度', base.speed, r.speed, '回/秒', 2);
+    return row('攻撃', base.atk, r.atk) + row('範囲', base.range, r.range, '', 2) + row('速度', base.speed, r.speed, '回/秒', 2);
   }
   return row('HP+', base.hp, r.hp) + row('防御', base.def, r.def) + row('移動', (base.spd - 1) * 100, (r.spd - 1) * 100, '%');
 }
@@ -605,7 +606,7 @@ function renderSynth() {
   } else if (base && !matCount) {
     prev.innerHTML = '<div class="muted">素材にできる同じ種類の装備が所持品にありません。</div>';
   } else {
-    prev.innerHTML = '<div class="muted">攻撃・HP・防御は素材の10%が加算されます。攻撃速度は合成元の基本値の2%ずつ伸びます。射程は弓・杖などの射程が長い武器だけ、移動速度は布の服・ローブなどの身軽な防具だけが伸びます。合成元のティアが高いほど伸びが大きくなります（ティア1で等倍、ティア10で1.9倍）。装備の種類ごとに伸びやすい能力（◎○）と伸びにくい能力（△✕）があり、各装備の「合成：」欄に表示されます。武器は武器、防具は防具どうしのみ合成できます。</div>';
+    prev.innerHTML = `<div class="muted">攻撃・HP・防御は素材の10%が加算されます。攻撃速度は合成元の基本値の2%ずつ伸びます。射程は弓・杖などの射程が長い武器がよく伸びます（他の武器も、ティア5以上の弓・杖を素材にした時だけわずかに伸びます）。移動速度はどの防具も伸びますが、合成で上がるのは元の値から+${SYNTH_SPD_CAP * 100}%までで、上限に近いほど伸びが小さくなります。合成元のティアが高いほど伸びが大きくなります（ティア1で等倍、ティア10で1.9倍）。装備の種類ごとに伸びやすい能力（◎○）と伸びにくい能力（△✕）があり、各装備の「合成：」欄に表示されます。武器は武器、防具は防具どうしのみ合成できます。</div>`;
   }
   box.appendChild(prev);
 }

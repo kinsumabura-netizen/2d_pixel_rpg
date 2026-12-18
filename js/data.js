@@ -18,28 +18,35 @@ const WEAPON_BASES = {
   whip: { name: 'ムチ', atk: 0.85, range: 22, speed: 1.3, traits: ['tame'], grow: { atk: 0.5, speed: 0.5, range: 0.5 }, rare: 0.15 },
 };
 
+// val: 効果量。装備のティア1→10で直線的に [低, 高] へ強くなる。desc はその効果量から説明文を作る
+const pctText = v => `${Math.round(v * 100)}%`;
 const TRAIT_DEFS = {
-  crit: { name: '会心', desc: '25%の確率でダメージ2倍' },
-  parry: { name: '受け流し', desc: '20%の確率で近接攻撃を無効化' },
-  knockback: { name: 'ノックバック', desc: '攻撃した敵を押し返す' },
-  cleave: { name: '薙ぎ払い', desc: '狙った敵の周りの敵にも50%のダメージ' },
-  magic: { name: '魔法', desc: '敵の防御を無視する' },
-  tame: { name: '調教', desc: 'ムチで攻撃した敵が倒れた時、ごく稀にペットにできる（連れ歩き枠か牧舎に空きがある時のみ）' },
-  closeWeak: { name: '近接に弱い', desc: 'すぐ近くに敵がいると攻撃速度が半分', bad: true },
-  nimble: { name: '身軽', desc: 'ねばねば・寒い・熱いによる速度低下が半分' },
-  mana: { name: '魔力', desc: '回復薬の回復量+30%' },
-  tough: { name: '丈夫', desc: '毒・ねばねばの蓄積が半分' },
-  arrowGuard: { name: '矢よけ', desc: '遠距離攻撃のダメージ−40%' },
-  heavy: { name: '重装', desc: '受けるダメージ−15%、ねばねばにならない' },
+  crit: { name: '会心', val: [0.2, 0.35], desc: v => `${pctText(v)}の確率でダメージ2倍` },
+  parry: { name: '受け流し', val: [0.3, 0.6], desc: v => `${pctText(v)}の確率で近接攻撃を無効化` },
+  knockback: { name: 'ノックバック', val: [10, 20], desc: v => `攻撃した敵を${Math.round(v)}押し返す` },
+  cleave: { name: '薙ぎ払い', val: [0.4, 0.7], desc: v => `狙った敵の周りの敵にも${pctText(v)}のダメージ` },
+  magic: { name: '魔法', val: [1, 1.2], desc: v => v > 1.005 ? `敵の防御を無視し、ダメージ+${pctText(v - 1)}` : '敵の防御を無視する' },
+  tame: { name: '調教', val: [0.02, 0.04], desc: v => `ムチで攻撃した敵が倒れた時、${round1(v * 100)}%の確率でペットにできる（連れ歩き枠か牧舎に空きがある時のみ）` },
+  closeWeak: { name: '近接に弱い', val: [0.5, 0.62], bad: true, desc: v => `すぐ近くに敵がいると攻撃速度が${pctText(v)}に落ちる` },
+  nimble: { name: '身軽', val: [0.4, 0.7], desc: v => `ねばねば・寒い・熱いによる速度低下を${pctText(v)}軽減` },
+  staffFocus: { name: '杖の心得', val: [0.6, 1], desc: v => `杖を装備している時、「近接に弱い」による攻撃速度の低下を軽減（強さ${pctText(v)}。杖のティアによる強さとの掛け算で、どちらもティア10なら低下なし）` },
+  bowFocus: { name: '弓の心得', val: [0.6, 1], desc: v => `弓を装備している時、「近接に弱い」による攻撃速度の低下を軽減（強さ${pctText(v)}。弓のティアによる強さとの掛け算で、どちらもティア10なら低下なし）` },
+  arrowGuard: { name: '矢よけ', val: [0.3, 0.5], desc: v => `遠距離攻撃のダメージ−${pctText(v)}` },
+  heavy: { name: '重装', val: [0.2, 0.4], desc: v => `受けるダメージ−${pctText(v)}、ねばねば・毒にならない` },
 };
+
+function traitVal(name, tier) {
+  const [lo, hi] = TRAIT_DEFS[name].val;
+  return lo + (hi - lo) * (clamp(tier || 1, 1, 10) - 1) / 9;
+}
 
 // ego: その防具に必ず付く特殊能力
 const ARMOR_BASES = {
-  cloth: { name: '布の服', hp: 0.6, def: 0.4, spd: 1.08, color: '#c9b79c', dark: '#8f7d62', traits: ['nimble'], grow: { hp: 0.7, def: 0.5, spd: 1.5 } },
-  robe: { name: 'ローブ', hp: 0.9, def: 0.5, spd: 1.12, color: '#4a5bd1', dark: '#2e3a8f', traits: ['mana'], grow: { hp: 1.2, def: 0.6 } },
-  leather: { name: '革の鎧', hp: 1.0, def: 0.9, spd: 1.0, color: '#9a6236', dark: '#6b4423', traits: ['tough'], grow: { hp: 1.2, def: 1.2 } },
-  chain: { name: '鎖かたびら', hp: 1.2, def: 1.2, spd: 0.93, metal: true, traits: ['arrowGuard'], grow: { hp: 0.8, def: 1.4 } },
-  plate: { name: '板金鎧', hp: 1.5, def: 1.7, spd: 0.82, metal: true, traits: ['heavy'], grow: { hp: 0.7, def: 1.7 } },
+  cloth: { name: '布の服', hp: 0.6, def: 0.4, spd: 1.08, color: '#c9b79c', dark: '#8f7d62', traits: ['nimble'], grow: { hp: 0.7, def: 0.5, spd: 1.4 } },
+  robe: { name: 'ローブ', hp: 0.9, def: 0.5, spd: 1.12, color: '#4a5bd1', dark: '#2e3a8f', traits: ['staffFocus'], grow: { hp: 1.2, def: 0.6, spd: 1.2 } },
+  leather: { name: '革の鎧', hp: 1.0, def: 0.9, spd: 1.0, color: '#9a6236', dark: '#6b4423', traits: ['bowFocus'], grow: { hp: 1.2, def: 1.2 } },
+  chain: { name: '鎖かたびら', hp: 1.2, def: 1.2, spd: 0.93, metal: true, traits: ['arrowGuard'], grow: { hp: 0.8, def: 1.4, spd: 0.7 } },
+  plate: { name: '板金鎧', hp: 1.5, def: 1.7, spd: 0.82, metal: true, traits: ['heavy'], grow: { hp: 0.7, def: 1.7, spd: 0.5 } },
   fur: { name: '毛皮のコート', hp: 1.1, def: 0.8, spd: 0.95, color: '#a07850', dark: '#6b4a2b', trim: '#f4efe6', ego: 'coldRes', grow: { hp: 1.5, def: 0.8 } },
   flame: { name: '耐火のマント', hp: 0.9, def: 0.9, spd: 1.0, color: '#c83c3c', dark: '#8a2424', trim: '#ffd23f', ego: 'heatRes', robe: true, grow: { hp: 0.8, def: 1.5 } },
 };
@@ -203,17 +210,26 @@ function synthCost(base) {
   return Math.round(15 * (1 + 0.2 * (base.synth || 0)));
 }
 
-// 攻撃・HP・防御は素材の10%を加算。射程・攻撃速度は合成元の基本値の2%、移動速度は+0.5%ずつ。
+// 攻撃・HP・防御は素材の10%を加算。射程・攻撃速度は合成元の基本値の2%ずつ。
 // いずれも合成元のティア倍率が掛かる（エゴは引き継がない）
-// 射程・移動速度は、その種類の基本値が基準を超えている分だけ伸びる（基準以下の種類は伸びない、マイナスにはならない）
-// 射程：基準30（短剣・剣・斧・槍はほぼ0、弓・杖が伸びる）／移動速度：基準±0%（布の服・ローブだけが伸びる）
+// 射程は、その種類の基本値が基準30を超えている分だけ伸びる（短剣・剣・斧・槍はほぼ0、弓・杖が伸びる。マイナスにはならない）
+// 基本値では伸びない武器も、ティア5以上の弓・杖を素材にした時だけわずかに伸びる（ティア5で+0.02〜ティア10で+0.12）
 const SYNTH_RANGE_BASE = 30;
-function synthRangeGain(base) {
+const SYNTH_RANGE_MAT_TIER = 4;
+function synthRangeGain(base, mat) {
   const r = WEAPON_BASES[base.base].range * (1 + 0.02 * (base.tier - 1));
-  return Math.max(0, r - SYNTH_RANGE_BASE) * 0.03;
+  const own = Math.max(0, r - SYNTH_RANGE_BASE) * 0.03;
+  if (own > 0 || !mat || !WEAPON_BASES[mat.base].proj) return own;
+  return 0.02 * Math.max(0, mat.tier - SYNTH_RANGE_MAT_TIER);
+}
+// 移動速度はどの防具も伸びるが、合成で上がる分は合計 +SYNTH_SPD_CAP まで。上限に近いほど伸びが小さくなる
+const SYNTH_SPD_STEP = 0.004;
+const SYNTH_SPD_CAP = 0.1;
+function synthSpdRoom(it) {
+  return Math.max(0, ARMOR_BASES[it.base].spd + SYNTH_SPD_CAP - it.spd);
 }
 function synthSpdGain(base) {
-  return Math.max(0, ARMOR_BASES[base.base].spd - 1) * 0.05;
+  return SYNTH_SPD_STEP * synthSpdRoom(base) / SYNTH_SPD_CAP;
 }
 
 function synthResult(base, mat) {
@@ -223,13 +239,13 @@ function synthResult(base, mat) {
     const b = WEAPON_BASES[base.base];
     const g = s => growOf(base, s) * m;
     r.atk = round1(base.atk + mat.atk * 0.1 * g('atk'));
-    r.range = round1(base.range + synthRangeGain(base) * g('range'));
+    r.range = Math.round((base.range + synthRangeGain(base, mat) * g('range')) * 100) / 100;
     r.speed = Math.round((base.speed + b.speed * (1 + 0.03 * (base.tier - 1)) * 0.02 * g('speed')) * 1000) / 1000;
   } else {
     const g = s => growOf(base, s) * m;
     r.hp = round1(base.hp + mat.hp * 0.1 * g('hp'));
     r.def = round1(base.def + mat.def * 0.1 * g('def'));
-    r.spd = Math.round((base.spd + synthSpdGain(base) * g('spd')) * 1000) / 1000;
+    r.spd = Math.round((base.spd + Math.min(synthSpdRoom(base), synthSpdGain(base) * g('spd'))) * 1000) / 1000;
   }
   r.synth = (base.synth || 0) + 1;
   return r;
@@ -290,8 +306,7 @@ function pickEnemyIndex(zoneLv, env) {
 }
 
 // ---------- ペット ----------
-// ムチで攻撃した敵が（どんな手段でも）倒れた時に1回だけ判定する。攻撃回数では確率が上がらない
-const TAME_CHANCE = 0.02;
+// ムチで攻撃した敵が（どんな手段でも）倒れた時に、特性「調教」の確率で1回だけ判定する。攻撃回数では確率が上がらない
 // トドメを刺した敵の最大HP・攻撃・防御のこの割合がペットに加算される
 const PET_GROW_RATE = 0.01;
 
@@ -536,6 +551,7 @@ function newSave() {
     sortie: null,
     lastDeath: null,
     toolsV: 2,
+    spdV: 1,
     message: { type: 'info', text: `ようこそ！ 最初は武器も防具もありません。城の近くでアイテムを拾い集めましょう。道具1の回復薬は、城に戻るたびに${POTION_MAX}個まで補充されます。行動タスクを整えたら「城の外へ出撃する」を押してください。北は寒冷地帯、南は火山地帯です。` },
   };
   refillPotion();
@@ -609,6 +625,12 @@ function loadGame() {
       }
       migrateTools();
       migrateStepConds();
+      // 旧データ：上限なく伸びていた合成による移動速度を、新しい上限まで戻す
+      if (!(S.spdV >= 1)) {
+        S.spdV = 1;
+        const armors = [...S.inv, ...S.storage, S.equip.armor, ...(S.pile ? S.pile.items : [])];
+        for (const it of armors) if (it && it.kind === 'armor') it.spd = Math.min(it.spd, ARMOR_BASES[it.base].spd + SYNTH_SPD_CAP);
+      }
       if (!S.sortie) refillPotion();
       return;
     }

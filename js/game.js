@@ -14,8 +14,23 @@ let SCALE = 3, VW = 320, VH = 240, DPR = 1;
 let gcv, gctx, fcv, fctx, mmctx;
 let gameSpeed = 1;
 
+// trait は特性名 → その特性を持つ装備のティア（効果量は traitVal で求める）
 function computeStats(eq) {
   const w = eq.weapon, a = eq.armor;
+  const trait = {};
+  for (const it of [w, a]) for (const t of itemTraits(it)) trait[t] = Math.max(trait[t] || 0, it.tier);
+  // 近接に弱い武器の攻撃速度の倍率。杖＋杖の心得／弓＋弓の心得なら、武器と防具それぞれのティアによる強さの掛け算で
+  // 最低値（ティア1の近接に弱い）から100%までの間を取り戻す。武器と防具のティアを入れ替えても結果は同じ
+  let closeMul = 1;
+  if (trait.closeWeak) {
+    closeMul = traitVal('closeWeak', trait.closeWeak);
+    const key = w.base === 'staff' ? 'staffFocus' : w.base === 'bow' ? 'bowFocus' : null;
+    if (key && trait[key]) {
+      const floor = TRAIT_DEFS.closeWeak.val[0];
+      const power = traitVal(key, w.tier) * traitVal(key, trait[key]);
+      closeMul = Math.max(closeMul, floor + (1 - floor) * power);
+    }
+  }
   return {
     maxHp: Math.round(100 + (a ? a.hp : 0)),
     def: a ? a.def : 0,
@@ -32,7 +47,8 @@ function computeStats(eq) {
     double: hasEgo(w, 'double'),
     venom: hasEgo(w, 'venom'),
     slow: hasEgo(w, 'slow'),
-    trait: Object.fromEntries([...itemTraits(w), ...itemTraits(a)].map(t => [t, true])),
+    trait,
+    closeMul,
   };
 }
 
@@ -208,7 +224,7 @@ function updatePlayer(dt) {
   for (const it of G.items) it._d = wdist(p.x, p.y, it.x, it.y);
 
   const s = G.status, st = G.st;
-  const slowDiv = st.trait.nimble ? 250 : 125;
+  const slowDiv = 125 / (st.trait.nimble ? 1 - traitVal('nimble', st.trait.nimble) : 1);
   let mul = Math.max(0.2, (1 - s.sticky / slowDiv) * (1 - s.cold / slowDiv) * (1 - s.hot / slowDiv));
   if (st.flee && G.enemies.some(e => !e.dead && e._d < 70)) mul *= 1.3;
   G.speedMul = mul;
@@ -424,12 +440,11 @@ function roam(dt) {
 
 const CLOSE_WEAK_DIST = 12;
 const CLEAVE_RADIUS = 24;
-const KNOCKBACK = 12;
 
 function playerAttack(e) {
   const p = G.player, st = G.st, tr = st.trait;
   const crowded = tr.closeWeak && G.enemies.some(o => !o.dead && o._d - o.r - PLAYER_R <= CLOSE_WEAK_DIST);
-  p.atkCd = (crowded ? 2 : 1) / st.aspd;
+  p.atkCd = 1 / (st.aspd * (crowded ? st.closeMul : 1));
   p.swing = 0.22;
   hitEnemy(e);
   if (st.double && !e.dead && Math.random() < 0.15) {
@@ -440,7 +455,7 @@ function playerAttack(e) {
     for (const o of G.enemies) {
       if (o === e || o.dead || wdist(e.x, e.y, o.x, o.y) - o.r > CLEAVE_RADIUS) continue;
       G.fx.push({ type: 'slash', x: o.x, y: o.y - 5, t: 0, dur: 0.18, face: p.face });
-      damageEnemy(o, Math.max(1, Math.round(calcDmg(st.atk, o.edef) * 0.5)));
+      damageEnemy(o, Math.max(1, Math.round(calcDmg(st.atk, o.edef) * traitVal('cleave', tr.cleave))));
     }
   }
   const frost = Math.floor(G.status.frost);
@@ -458,9 +473,10 @@ function hitEnemy(e) {
   const p = G.player, st = G.st, tr = st.trait;
   if (st.proj) G.fx.push({ type: st.proj, x: p.x, y: p.y - 5, tx: e.x, ty: e.y - 5, t: 0, dur: 0.16 });
   else G.fx.push({ type: 'slash', x: e.x, y: e.y - 5, t: 0, dur: 0.18, face: p.face });
-  if (tr.tame) e.whipped = true;
+  if (tr.tame) e.whipped = Math.max(e.whipped || 0, tr.tame);
   let dmg = calcDmg(st.atk, tr.magic ? 0 : e.edef);
-  const crit = tr.crit && Math.random() < 0.25;
+  if (tr.magic) dmg = Math.round(dmg * traitVal('magic', tr.magic));
+  const crit = tr.crit && Math.random() < traitVal('crit', tr.crit);
   if (crit) dmg *= 2;
   damageEnemy(e, dmg, crit);
   if (e.dead) return;
@@ -472,8 +488,9 @@ function hitEnemy(e) {
   if (st.slow) e.slowT = SLOW_TIME;
   if (tr.knockback) {
     const dx = wdelta(p.x, e.x), dy = wdelta(p.y, e.y), d = Math.hypot(dx, dy) || 1;
-    e.x = wrap(e.x + dx / d * KNOCKBACK);
-    e.y = wrap(e.y + dy / d * KNOCKBACK);
+    const kb = traitVal('knockback', tr.knockback);
+    e.x = wrap(e.x + dx / d * kb);
+    e.y = wrap(e.y + dy / d * kb);
   }
 }
 
@@ -493,7 +510,7 @@ function damageEnemy(e, dmg, crit, color) {
     if (Math.random() < 0.15 + e.lv * 0.01) {
       G.items.push({ isItem: true, x: e.x, y: e.y, item: randomItem(e.lv, infoAt(e.x, e.y).env), bob: 0, _d: 0 });
     }
-    if (e.whipped && canTame() && Math.random() < TAME_CHANCE) tameEnemy(e);
+    if (e.whipped && canTame() && Math.random() < traitVal('tame', e.whipped)) tameEnemy(e);
   }
 }
 
@@ -620,14 +637,14 @@ function enemyAttack(e) {
   const p = G.player, st = G.st, s = G.status;
   e.cd = e.d.interval;
   const tr = st.trait;
-  if (tr.parry && !e.d.ranged && Math.random() < 0.2) {
+  if (tr.parry && !e.d.ranged && Math.random() < traitVal('parry', tr.parry)) {
     e.lunge = 0.15;
     addText(p.x, p.y - 16, '受け流し', '#cfe8ff');
     return;
   }
   let dmg = calcDmg(e.atk, st.def);
-  if (tr.arrowGuard && e.d.ranged) dmg *= 0.6;
-  if (tr.heavy) dmg *= 0.85;
+  if (tr.arrowGuard && e.d.ranged) dmg *= 1 - traitVal('arrowGuard', tr.arrowGuard);
+  if (tr.heavy) dmg *= 1 - traitVal('heavy', tr.heavy);
   dmg = Math.max(1, Math.round(dmg));
   p.hp -= dmg;
   p.flash = 0.15;
@@ -642,11 +659,12 @@ function enemyAttack(e) {
   else e.lunge = 0.15;
   switch (e.d.effect) {
     case 'poison':
-      s.poison += Math.max(1, Math.round(e.atk * 0.3 * (tr.tough ? 0.5 : 1)));
+      if (tr.heavy) break;
+      s.poison += Math.max(1, Math.round(e.atk * 0.3));
       G.poisoner = label;
       break;
     case 'sticky':
-      if (!tr.heavy) s.sticky = Math.min(100, s.sticky + (tr.tough ? 12.5 : 25));
+      if (!tr.heavy) s.sticky = Math.min(100, s.sticky + 25);
       break;
     case 'ice':
       if (!st.coldRes) {
@@ -728,7 +746,7 @@ function useTool(n) {
   p.toolCd = 1.0;
   addLog(`${def.name}を使った`);
   if (def.use === 'potion') {
-    const amount = Math.round(st.maxHp * def.amount * (st.trait.mana ? 1.3 : 1));
+    const amount = Math.round(st.maxHp * def.amount);
     const before = p.hp;
     p.hp = Math.min(st.maxHp, p.hp + amount);
     G.status = newStatus();

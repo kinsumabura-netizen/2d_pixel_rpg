@@ -66,8 +66,7 @@ function enemyAdvice(c) {
   const sticky = !st.trait.heavy && pick(h => h.effect === 'sticky');
   if (sticky) {
     const tips = ['板金鎧（重装）ならねばねばになりません。'];
-    if (!st.trait.tough) tips.push('革の鎧（丈夫）ならねばねばの蓄積が半分になります。');
-    if (!st.trait.nimble) tips.push('布の服（身軽）なら足が遅くなる効果が半分になります。');
+    if (!st.trait.nimble) tips.push('布の服（身軽）なら足が遅くなる効果が軽くなります。');
     adv.push(`${sticky.enemy}の攻撃で「ねばねば」になり、足が遅くなって逃げ切れませんでした。${tips.join('')}`);
   }
 
@@ -95,9 +94,10 @@ function buildAdvice(c) {
   const usesPotion = allRules().some(r => r.act === 'tool_0');
 
   if ((last && last.kind === 'poison') || share('poison') >= 0.3) {
-    adv.push(usesPotion
+    adv.push((usesPotion
       ? '毒のダメージが大きかったようです。回復薬は状態異常も治します。回復薬を使うタスクのHP条件を上げて、早めに使いましょう。紫色のLv表示の敵は毒攻撃をしてきます。'
-      : '毒のダメージが大きかったようです。回復薬は状態異常も治します。「HPが50%以下 → 道具1を使用」を設定しましょう。');
+      : '毒のダメージが大きかったようです。回復薬は状態異常も治します。「HPが50%以下 → 道具1を使用」を設定しましょう。') +
+      (st.trait.heavy ? '' : '板金鎧（重装）なら毒になりません。'));
   }
   const enemyAdv = enemyAdvice(c);
   adv.push(...enemyAdv);
@@ -125,7 +125,9 @@ function buildAdvice(c) {
     }
   }
   if (eq.weapon && itemTraits(eq.weapon).includes('closeWeak') && chasing >= 2) {
-    adv.push('弓・杖は、すぐ近くに敵がいると攻撃速度が半分になります。近づかれる前に倒すか、近接戦が多い場所では剣や槍に持ち替えましょう。');
+    const focus = eq.weapon.base === 'staff' ? ['ローブ', '杖の心得'] : ['革の鎧', '弓の心得'];
+    adv.push(`弓・杖は、すぐ近くに敵がいると攻撃速度が落ちます（今は${Math.round(st.closeMul * 100)}%）。近づかれる前に倒すか、近接戦が多い場所では剣や槍に持ち替えましょう。` +
+      (st.closeMul < 0.75 ? `${focus[0]}（${focus[1]}）を着ると低下が緩やかになります。` : ''));
   }
   if (chasing >= 3) {
     adv.push(`倒れた時に${chasing}体の敵に追われていました。囲まれると危険です。周りの敵も巻き込める「斧」が有効なほか、HPが減ったら早めに城へ戻りましょう。`);
