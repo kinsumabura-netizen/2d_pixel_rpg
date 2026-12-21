@@ -661,6 +661,9 @@ function newSave() {
     spdV: 1,
     mapTiles: MAP_TILES,
     foundLairs: {}, // 見つけた奥地の祭壇（LAIRS の key → true）
+    goalsDone: [], // 達成済みの目標（GOALS の文）。新しいデータでは最初の達成からお知らせする
+    autoSortie: false, // 連続出撃
+    autoSynth: false, // 自動合成
     message: { type: 'info', text: `ようこそ！ 最初は武器も防具もありません。城の近くでアイテムを拾い集めましょう。道具1の回復薬は、城に戻るたびに${POTION_MAX}個まで補充されます。行動タスクを整えたら「城の外へ出撃する」を押してください。北は寒冷地帯、南は火山地帯です。` },
   };
   refillPotion();

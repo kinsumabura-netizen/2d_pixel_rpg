@@ -62,6 +62,7 @@ function calcDmg(atk, def) {
 
 // ---------- 出撃と帰還 ----------
 function startSortie() {
+  cancelAutoSortie();
   const st = computeStats(S.equip);
   G = {
     st,
@@ -107,6 +108,7 @@ function finishSortie() {
   const r = G.ending.reason;
   let html;
   let type;
+  let synthShort = 0;
   if (r === 'return' || r === 'scroll') {
     type = 'good';
     S.stats.returns++;
@@ -119,6 +121,11 @@ function finishSortie() {
     html += G.bag.length
       ? `<br>持ち帰ったアイテム：${G.bag.map(it => `<span class="t${it.tier || 0}">${escapeHtml(itemDisplayName(it))}</span>`).join('、')}`
       : '<br>持ち帰ったアイテムはありません。';
+    if (S.autoSynth) {
+      const res = autoSynth(G.bag);
+      for (const d of res.done) html += `<br>自動合成：<span class="t${d.base.tier}">${escapeHtml(itemDisplayName(d.base))}</span>（素材${d.n}個）`;
+      synthShort = res.short;
+    }
   } else {
     type = 'bad';
     const dropped = applyDeath(G.deathX, G.deathY);
@@ -130,6 +137,7 @@ function finishSortie() {
       S.lastDeath = G.deathReport;
       html += '<br><button class="report-btn" data-report>倒れた原因とアドバイスを聞く</button>';
     }
+    if (S.autoSortie) html += '<br>倒れたため、連続出撃はこの回だけ止めました。装備を整えてから出撃しましょう。';
   }
   if (G.slotUp) html += `<br><span class="pet-line">連れ歩けるペットの枠が増えました（${G.slotUp}匹まで）</span>`;
   if (G.tamed.length) html += `<br>仲間になったペット：<span class="pet-line">${G.tamed.map(escapeHtml).join('、')}</span>`;
@@ -148,6 +156,8 @@ function finishSortie() {
   G = null;
   hideOverlay();
   showCastle();
+  if (synthShort) showToast(`お金が足りず、拾った装備${synthShort}個を自動合成できませんでした`, 'bad', 4000);
+  if (type === 'good' && S.autoSortie) startAutoSortieCountdown();
 }
 
 // ---------- 出現 ----------

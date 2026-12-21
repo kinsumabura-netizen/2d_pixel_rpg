@@ -82,6 +82,7 @@ function init() {
   };
   window.addEventListener('resize', () => { if (G) resizeField(); });
   setupFoldablePanels();
+  setupAutoToggles();
 
   getMinimapBase();
   // 初めて遊ぶ人は城の設定画面を飛ばして、すぐ冒険を始める（設定は初回の帰還後に紹介する）

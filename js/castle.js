@@ -35,6 +35,8 @@ function hideInvGuide() {
 }
 
 function renderCastle() {
+  renderGoal();
+  renderAutoToggles();
   renderMessage();
   renderRecords();
   renderRules();
@@ -429,6 +431,7 @@ function lockBtn(it) {
 
 function commitItems() {
   saveGame();
+  renderGoal();
   renderRecords();
   renderEquip();
   renderSynth();
@@ -1116,4 +1119,132 @@ function handleInterruptedSortie() {
 function castleIntroText() {
   return 'ここは城です。拾った武器・防具を「装備」で身につけ、「行動タスク」で勇者の動き方を決められます。'
     + `道具1の回復薬は、城に戻るたびに${POTION_MAX}個まで補充されます。準備ができたら「城の外へ出撃する」を押しましょう。北は寒冷地帯、南は火山地帯です。`;
+}
+
+// ---------- 連続出撃・自動合成 ----------
+const AUTO_TOGGLES = [['auto-sortie', 'autoSortie', '連続出撃'], ['auto-synth', 'autoSynth', '自動合成']];
+
+function renderAutoToggles() {
+  for (const [id, key, label] of AUTO_TOGGLES) {
+    const b = $('#' + id), on = !!S[key];
+    b.textContent = `${label}：${on ? 'ON' : 'OFF'}`;
+    b.classList.toggle('on', on);
+  }
+}
+
+function setupAutoToggles() {
+  for (const [id, key] of AUTO_TOGGLES) {
+    $('#' + id).onclick = e => {
+      e.stopPropagation();
+      S[key] = !S[key];
+      if (key === 'autoSortie' && !S[key]) cancelAutoSortie();
+      saveGame();
+      renderAutoToggles();
+    };
+  }
+  // 城の中を操作したら、その回の自動出撃は止める（設定を変えている途中で出撃しないように）
+  $('#castle .castle-main').addEventListener('pointerdown', () => { if (autoSortieTimer) cancelAutoSortie(); });
+}
+
+const AUTO_SORTIE_SEC = 5;
+let autoSortieTimer = null;
+
+function startAutoSortieCountdown() {
+  cancelAutoSortie();
+  let left = AUTO_SORTIE_SEC;
+  const tick = () => {
+    if (!S.autoSortie || G) { cancelAutoSortie(); return; }
+    if (confirmOpen) return; // 確認メッセージを出している間は待つ
+    if (left <= 0) { cancelAutoSortie(); startSortie(); return; }
+    $('#sortie').textContent = `${left}秒後に自動で出撃`;
+    left--;
+  };
+  autoSortieTimer = setInterval(tick, 1000);
+  tick();
+}
+
+function cancelAutoSortie() {
+  if (autoSortieTimer) clearInterval(autoSortieTimer);
+  autoSortieTimer = null;
+  $('#sortie').textContent = '城の外へ出撃する';
+}
+
+// 拾ってきた武器・防具を、装備中の同じ種類の装備に1つずつ合成する。お金が尽きたら残りは所持品に残す
+function autoSynth(picked) {
+  const res = { done: [], short: 0 };
+  for (const kind of ['weapon', 'armor']) {
+    const base = S.equip[kind];
+    if (!base) continue;
+    const mats = picked.filter(it => it.kind === kind && !it.locked && S.inv.includes(it));
+    let n = 0;
+    for (const m of mats) {
+      const cost = synthCost(base);
+      if (S.gold < cost) { res.short += mats.length - n; break; }
+      Object.assign(base, synthResult(base, m));
+      S.gold -= cost;
+      S.inv.splice(S.inv.indexOf(m), 1);
+      n++;
+    }
+    if (n) res.done.push({ base, n });
+  }
+  return res;
+}
+
+// タップしなくても数秒で自動的に消えるお知らせ
+function showToast(text, type = 'info', ms = 3500) {
+  const t = el('div', 'toast ' + type, text);
+  let box = $('#toasts');
+  if (!box) { box = el('div'); box.id = 'toasts'; document.body.appendChild(box); }
+  box.appendChild(t);
+  setTimeout(() => t.classList.add('hide'), ms);
+  setTimeout(() => t.remove(), ms + 400);
+}
+
+// ---------- 目標 ----------
+// 上から順に、まだ達成していない最初の目標を城に表示する。ヒントで行動タスクなどの使い方へつなげる
+const GOALS = [
+  { text: '武器を装備しよう', hint: '「所持品」を開き、拾った武器の「装備」を押します。', done: () => !!S.equip.weapon },
+  { text: '防具を装備しよう', hint: '「所持品」から防具を装備すると、受けるダメージが減ります。', done: () => !!S.equip.armor },
+  {
+    text: 'Lv3のエリアまで行こう',
+    hint: '城から離れるほど敵が強くなります。「行動タスク」のパターンAにある「拾った装備が5個以上 → 帰城」の個数を増やすか、OFFにすると遠くまで進めます。',
+    done: () => S.stats.maxLv >= 3,
+  },
+  {
+    text: '鍛冶屋で装備を合成しよう',
+    hint: '「鍛冶屋」で装備中の武器・防具を合成元に選び、拾った装備を素材にします。画面下の「自動合成」をONにすると、帰還した時に自動で合成します。',
+    done: () => !!((S.equip.weapon && S.equip.weapon.synth) || (S.equip.armor && S.equip.armor.synth)),
+  },
+  {
+    text: 'Lv5のエリアまで行こう',
+    hint: 'パターンAの「今いるエリアがLv3以上 → 帰城」をLv5に変えましょう。「HPが50%以下 → 帰城」の割合を上げると、遠くでも安全に帰れます。',
+    done: () => S.stats.maxLv >= 5,
+  },
+  { text: '敵を仲間にしよう', hint: '特性「調教」を持つムチで敵を倒すと、仲間になることがあります。', done: () => !!S.ranchUnlocked || S.pets.length > 0 },
+  { text: 'Lv10のエリアまで行こう', hint: '北は寒冷地帯、南は火山地帯です。「防寒」「耐熱」の付いた防具があると進みやすくなります。', done: () => S.stats.maxLv >= 10 },
+  { text: 'ボスを倒そう', hint: '奥地にある祭壇を探しましょう。見つけた祭壇はミニマップに表示されます。', done: () => Object.keys(S.bossFirst || {}).length > 0 },
+];
+
+function renderGoal() {
+  const done = GOALS.map(g => g.done());
+  // 新しく達成した目標をお知らせする（初めて表示する時は、すでに達成済みのものを知らせない）
+  // 達成済みの記録は番号ではなく目標の文で持つ（目標を並べ替えても記録がずれないように）
+  if (!Array.isArray(S.goalsDone) || S.goalsDone.some(k => typeof k !== 'string')) {
+    S.goalsDone = GOALS.filter((g, i) => done[i]).map(g => g.text);
+  }
+  const fresh = GOALS.filter((g, i) => done[i] && !S.goalsDone.includes(g.text));
+  if (fresh.length) {
+    S.goalsDone.push(...fresh.map(g => g.text));
+    saveGame();
+    for (const g of fresh) showToast(`目標達成：${g.text}`, 'good');
+  }
+  const box = $('#goal');
+  const idx = done.indexOf(false);
+  if (idx < 0) {
+    box.className = 'goal';
+    box.innerHTML = '<b>目標</b><span>すべての目標を達成しました！ さらに奥地を目指しましょう。</span>';
+    return;
+  }
+  box.className = 'goal';
+  box.innerHTML = `<b>目標</b><span>${escapeHtml(GOALS[idx].text)}</span><small>${escapeHtml(GOALS[idx].hint)}</small>`;
 }
