@@ -104,9 +104,10 @@ const COND_TYPES = [
 ];
 const TARGET_KINDS = [['enemy', '敵'], ['item', 'アイテム'], ['any', '敵かアイテム']];
 const ACT_TYPES = [
-  ['castle', '城に向かって進む'], ['pile', '遺失物に向かって進む'], ['move', 'ターゲットに向かって進む'],
-  ['attack', 'ターゲットを攻撃'], ['roam', '周辺を散策する'], ['wait', '待つ'], ['dir', '方角へ進む'], ['tool', '道具を使用'], ['pat', 'パターンを開始'],
+  ['go', '進む'], ['attack', 'ターゲットを攻撃'], ['roam', '周辺を散策する'], ['wait', '待つ'], ['tool', '道具を使用'], ['pat', 'パターンを開始'],
 ];
+// 「進む」の行き先。方角を選んだ時は、さらに方角（と「〜の果て」）を選ぶ
+const GO_TARGETS = [['dir', '方角'], ['castle', '城'], ['pile', '遺失物'], ['move', 'ターゲット']];
 
 function parseCond(key) {
   const n = parseNumCond(key);
@@ -138,13 +139,23 @@ function condEditor(rule) {
   return box;
 }
 
+// 城・遺失物・ターゲット・方角・果てへ向かう行動は、どれも「進む」＋行き先として編集する
 function parseAct(key) {
-  const m = key.match(/^(dir|tool|pat)_(.+)$/);
+  if (key === 'castle' || key === 'pile' || key === 'move') return { type: 'go', arg: key };
+  if (key.startsWith('dir_') || key.startsWith('end_')) return { type: 'go', arg: 'dir', dir: key };
+  const m = key.match(/^(tool|pat)_(.+)$/);
   return m ? { type: m[1], arg: m[2] } : { type: key };
 }
 
+// 方角の選択肢。「〜の果て」は探索の最深がLv10になってから出す（既に選んでいる行はそのまま表示する）
+function dirEntries(cur) {
+  const list = MOVE_DIRS.map(i => [`dir_${i}`, DIRS[i]]);
+  if (endsUnlocked() || (cur && cur.startsWith('end_'))) for (const k of END_KEYS) list.push([`end_${k}`, END_DIRS[k].name]);
+  return list;
+}
+
 function actArgEntries(type) {
-  if (type === 'dir') return MOVE_DIRS.map(i => [String(i), DIRS[i]]);
+  if (type === 'go') return GO_TARGETS;
   if (type === 'tool') return S.equip.tools.map((t, i) => [String(i), `${i + 1}：${t ? itemDisplayName(t) : '空き'}`]);
   if (type === 'pat') return PATTERN_KEYS.map(k => [k, patternName(k)]);
   return null;
@@ -154,11 +165,19 @@ function actEditor(rule, pat) {
   const p = parseAct(rule.act);
   const box = el('div', 'rule-part');
   box.appendChild(plainSelect(ACT_TYPES, p.type, type => {
-    const args = actArgEntries(type);
-    const arg = type === 'pat' ? PATTERN_KEYS.find(k => k !== pat) : args && args[0][0];
-    rule.act = args ? `${type}_${arg}` : type;
+    if (type === 'go') rule.act = 'castle';
+    else {
+      const args = actArgEntries(type);
+      const arg = type === 'pat' ? PATTERN_KEYS.find(k => k !== pat) : args && args[0][0];
+      rule.act = args ? `${type}_${arg}` : type;
+    }
     commitRules();
   }));
+  if (p.type === 'go') {
+    box.appendChild(plainSelect(GO_TARGETS, p.arg, arg => { rule.act = arg === 'dir' ? 'dir_0' : arg; commitRules(); }));
+    if (p.arg === 'dir') box.appendChild(plainSelect(dirEntries(p.dir), p.dir, dir => { rule.act = dir; commitRules(); }));
+    return box;
+  }
   const args = actArgEntries(p.type);
   if (args) box.appendChild(plainSelect(args, p.arg, arg => { rule.act = `${p.type}_${arg}`; commitRules(); }));
   return box;
@@ -320,7 +339,9 @@ function traitHtml(it) {
   const traits = itemTraits(it);
   if (!traits.length) return '';
   return `<div class="traits">${traits.map(t => {
-    const d = TRAIT_DEFS[t], desc = d.desc(traitVal(t, it.tier));
+    const d = TRAIT_DEFS[t];
+    let desc = d.desc(traitVal(t, it.tier));
+    if (t === 'tame' && it.tier >= BOSS_TAME_TIER) desc += `。ボスも${round1(BOSS_TAME_CHANCE * 100)}%の確率で仲間にできる`;
     const title = `${desc}（ティアが高いほど効果が上がります：ティア1で${d.desc(traitVal(t, 1))}／ティア10で${d.desc(traitVal(t, 10))}）`;
     return `<span class="trait${d.bad ? ' bad' : ''}" title="${escapeHtml(title)}">${escapeHtml(d.name)}：${escapeHtml(desc)}</span>`;
   }).join('')}</div>`;
@@ -453,27 +474,33 @@ function releaseBtn(pet, onRelease) {
   return b;
 }
 
+// 連れ歩き枠：petSlots() 個の枠を並べる（各地のボスを初めて倒すと1つずつ増える）
 function renderPet() {
   const box = $('#pet-info');
-  const pet = S.pet;
-  if (!pet && !S.ranchUnlocked) { box.className = 'hidden'; box.innerHTML = ''; return; }
+  const slots = petSlots();
+  if (!S.pets.length && !S.ranchUnlocked) { box.className = 'hidden'; box.innerHTML = ''; return; }
   box.className = '';
   box.innerHTML = '';
-  if (!pet) {
-    box.appendChild(slotRow('ペット', null, S.ranch && S.ranch.pets.length ? '空き（牧舎から連れていくペットを選べます）' : '空き', null));
-    return;
+  if (slots > 1) box.appendChild(el('p', 'hint', `連れ歩けるペット：${S.pets.length} / ${slots}匹（条件「ペットとの距離」や、ペットをターゲットにした行動は、一番近いペットが対象になります）`));
+  for (let i = 0; i < Math.max(slots, S.pets.length); i++) {
+    const label = slots > 1 ? `ペット${i + 1}` : 'ペット';
+    const pet = S.pets[i];
+    if (!pet) {
+      box.appendChild(slotRow(label, null, S.ranch && S.ranch.pets.length ? '空き（牧舎から連れていくペットを選べます）' : '空き', null));
+      continue;
+    }
+    const { row, btns } = petCard(pet, label, i === 0 ? '出撃すると後ろをついてきて近くの敵と戦います。倒れても城に戻るだけです' : null);
+    if (S.ranch) {
+      const b = el('button', 'sub-btn', '牧舎へ');
+      b.disabled = !ranchHasRoom();
+      b.title = b.disabled ? '牧舎に空きがありません' : '牧舎に預けます';
+      b.onclick = () => { S.ranch.pets.push(pet); S.pets.splice(S.pets.indexOf(pet), 1); commitItems(); };
+      btns.appendChild(b);
+    }
+    btns.appendChild(petLockBtn(pet));
+    btns.appendChild(releaseBtn(pet, () => { S.pets.splice(S.pets.indexOf(pet), 1); }));
+    box.appendChild(row);
   }
-  const { row, btns } = petCard(pet, 'ペット', '出撃すると後ろをついてきて近くの敵と戦います。倒れても城に戻るだけです');
-  if (S.ranch) {
-    const b = el('button', 'sub-btn', '牧舎へ');
-    b.disabled = !ranchHasRoom();
-    b.title = b.disabled ? '牧舎に空きがありません' : '牧舎に預けます';
-    b.onclick = () => { S.ranch.pets.push(pet); S.pet = null; commitItems(); };
-    btns.appendChild(b);
-  }
-  btns.appendChild(petLockBtn(pet));
-  btns.appendChild(releaseBtn(pet, () => { S.pet = null; }));
-  box.appendChild(row);
 }
 
 function buildRanch() {
@@ -503,11 +530,17 @@ function renderRanch() {
   if (!r.pets.length) box.appendChild(el('p', 'hint', '牧舎は空です。連れ歩き枠にペットがいる間に新しい敵を仲間にすると、ここへ送られます。'));
   r.pets.forEach((pet, i) => {
     const { row, btns } = petCard(pet, `${i + 1}`);
-    const take = el('button', 'sub-btn', S.pet ? '入れ替える' : '連れていく');
-    take.title = S.pet ? `連れ歩いている${S.pet.name}と入れ替えます` : '連れ歩き枠に入れます';
+    // 連れ歩き枠に空きがあれば連れていく。いっぱいなら、選んだペットと入れ替える
+    const full = S.pets.length >= petSlots();
+    let swapIdx = 0;
+    if (full && S.pets.length > 1) {
+      btns.appendChild(plainSelect(S.pets.map((sp, j) => [String(j), `${j + 1}：${sp.name}`]), '0', v => { swapIdx = +v; }));
+    }
+    const take = el('button', 'sub-btn', full ? '入れ替える' : '連れていく');
+    take.title = full ? (S.pets.length > 1 ? '選んだ連れ歩き中のペットと入れ替えます' : `連れ歩いている${S.pets[0].name}と入れ替えます`) : '連れ歩き枠に入れます';
     take.onclick = () => {
-      if (S.pet) r.pets[i] = S.pet; else r.pets.splice(i, 1);
-      S.pet = pet;
+      if (full) { r.pets[i] = S.pets[swapIdx]; S.pets[swapIdx] = pet; }
+      else { r.pets.splice(i, 1); S.pets.push(pet); }
       commitItems();
     };
     btns.appendChild(take);
@@ -544,7 +577,7 @@ function renderFilter() {
 
   if (!knowsTaming()) return;
   box.appendChild(el('h3', '', '仲間にするペット'));
-  const known = ENEMY_DEFS.map((d, i) => i).filter(i => S.defeated[i] && !ENEMY_DEFS[i].boss).sort((a, b) => ENEMY_DEFS[a].lv - ENEMY_DEFS[b].lv || a - b);
+  const known = ENEMY_DEFS.map((d, i) => i).filter(i => S.defeated[i] && (!ENEMY_DEFS[i].boss || knowsBossTaming())).sort((a, b) => ENEMY_DEFS[a].lv - ENEMY_DEFS[b].lv || a - b);
   if (!known.length) {
     box.appendChild(el('p', 'hint', 'まだ倒した敵がいません。倒したことのある敵がここに表示されます。'));
     return;
@@ -573,8 +606,8 @@ function showRanchIntro() {
   S.ranchIntro = false;
   saveGame();
   const text = 'ペットが仲間になりました！\n\n' +
-    '連れ歩けるペットは1匹だけです。\n「牧舎」を建てると、連れ歩くペットとは別にペットを預けておけます。\n\n' +
-    '・連れ歩き中に新しい敵を仲間にすると、牧舎へ送られます\n' +
+    `連れ歩けるペットは今は${petSlots()}匹までです。\n「牧舎」を建てると、連れ歩くペットとは別にペットを預けておけます。\n\n` +
+    '・連れ歩き枠がいっぱいの時に新しい敵を仲間にすると、牧舎へ送られます\n' +
     '・連れ歩き枠も牧舎もいっぱいだと、新しいペットは仲間になりません\n' +
     '・牧舎のペットは、城でいつでも連れ歩くペットと入れ替えられます\n\n' +
     `建設費：${RANCH_BUILD_COST}ゴールド（最初は${RANCH_START_SLOTS}匹分。枠はお金で増やせます）`;

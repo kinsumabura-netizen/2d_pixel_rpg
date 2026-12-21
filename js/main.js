@@ -47,6 +47,7 @@ function init() {
     gameConfirm('すべてのデータ（装備・所持品・記録）を消去して最初からやり直しますか？', () => {
       newSave();
       saveGame();
+      minimapBase = null; // 見つけた祭壇の表示を消す
       renderCastle();
     }, { okLabel: '消去する', danger: true });
   };

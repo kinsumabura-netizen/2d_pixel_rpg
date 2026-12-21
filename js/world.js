@@ -19,15 +19,16 @@ const BIOMES = {
   crater: { name: '灼熱の火口', colors: ['#2a1a18', '#241614'], arena: ['#5e3a30', '#56342b'], decor: [['lava', 0.20], ['rockV', 0.05]], env: 'hot', sev: 2 },
 };
 
-// Lv10の奥地。城から見た位置（マス）で指定する。温帯・寒冷・火山の各Lv10でいちばん城から遠い所に置いてある
-// （東西の果ては同じ場所につながっているので、dx = ±MAP_TILES/2 は東の果て＝西の果て）
-// ボスを置くときは LAIRS の x, y（ワールド座標）が祭壇の位置になる
+// Lv10の奥地。城から見た位置（マス）で指定する。ボスを置くときは LAIRS の x, y（ワールド座標）が祭壇の位置になる
+// 温帯：東西の果て（つながっているので dx = ±MAP_TILES/2 は東の果て＝西の果て）
+// 寒冷・火山：城の真北・真南の果て。南北の継ぎ目の近く（LAIR_EDGE_GAP マス以内）は温帯に戻るので、その手前に置く
 const LAIR_RADIUS = 22;
 const ARENA_RADIUS = 5;
+const LAIR_EDGE_GAP = 54;
 const LAIRS = [
   { key: 'temperate', biome: 'abyss', dx: MAP_TILES / 2, dy: 0 },
-  { key: 'cold', biome: 'glacier', dx: MAP_TILES / 2, dy: -MAP_TILES / 4 },
-  { key: 'hot', biome: 'crater', dx: MAP_TILES / 2, dy: MAP_TILES / 4 },
+  { key: 'cold', biome: 'glacier', dx: 0, dy: -(MAP_TILES / 2 - LAIR_EDGE_GAP) },
+  { key: 'hot', biome: 'crater', dx: 0, dy: MAP_TILES / 2 - LAIR_EDGE_GAP },
 ].map(l => {
   const tx = ((CASTLE_X / TILE + l.dx) % MAP_TILES + MAP_TILES) % MAP_TILES;
   const ty = ((CASTLE_Y / TILE + l.dy) % MAP_TILES + MAP_TILES) % MAP_TILES;
@@ -86,6 +87,7 @@ function tileInfo(tx, ty) {
   if (d < 7) kind = 'plaza';
   else if ((Math.abs(dx) < 1 || Math.abs(dy) < 1) && d < 36 + fbm(tx, ty, 21) * 10) kind = 'road';
   const la = lairAt(tx, ty);
+  const natural = biome; // 奥地でなかった場合の地形（見つける前のミニマップに使う）
   let lair = null;
   if (la) {
     lair = la.lair.key;
@@ -93,7 +95,7 @@ function tileInfo(tx, ty) {
     if (la.r < ARENA_RADIUS) kind = 'arena';
   }
   const b = BIOMES[biome];
-  return { kind, lv, d, tx, ty, biome, env: b.env || null, sev: b.sev || 0, lair };
+  return { kind, lv, d, tx, ty, biome, env: b.env || null, sev: b.sev || 0, lair, natural };
 }
 
 function infoAt(x, y) {
@@ -278,6 +280,16 @@ function drawTerrain(ctx, camX, camY, vw, vh) {
 
 // ---------- ミニマップ ----------
 let minimapBase = null;
+
+// 奥地の祭壇を見つけたか（セーブデータに残る）。見つけるまではミニマップに出さない
+function lairFound(key) { return !!(S && S.foundLairs && S.foundLairs[key]); }
+
+// 祭壇が画面に入ったら見つけたことにする。ミニマップは描き直す
+function discoverLair(l) {
+  S.foundLairs[l.key] = true;
+  minimapBase = null;
+  saveGame();
+}
 const MINIMAP_SIZE = 256;
 
 function getMinimapBase() {
@@ -291,7 +303,8 @@ function getMinimapBase() {
   for (let j = 0; j < MINIMAP_SIZE; j++) {
     for (let i = 0; i < MINIMAP_SIZE; i++) {
       const info = tileInfo(i * step, j * step);
-      const col = baseColor(info, 0);
+      // まだ見つけていない奥地は、周りと同じ地形の色で描いて隠しておく
+      const col = info.lair && !lairFound(info.lair) ? BIOMES[info.natural].colors[0] : baseColor(info, 0);
       const v = cache[col] || (cache[col] = rgb(col));
       const o = (j * MINIMAP_SIZE + i) * 4;
       img.data[o] = v[0]; img.data[o + 1] = v[1]; img.data[o + 2] = v[2]; img.data[o + 3] = 255;
@@ -302,8 +315,9 @@ function getMinimapBase() {
   x.fillStyle = OUTLINE; x.fillRect(cs - 4, cs - 4, 8, 8);
   x.fillStyle = '#ffffff'; x.fillRect(cs - 3, cs - 3, 6, 6);
   x.fillStyle = '#c03a3a'; x.fillRect(cs - 3, cs - 3, 6, 2);
-  // 奥地の祭壇
+  // 奥地の祭壇（見つけたものだけ）
   for (const l of LAIRS) {
+    if (!lairFound(l.key)) continue;
     const mx = Math.floor(l.tx / step), my = Math.floor(l.ty / step);
     // 端にかかる印はループの反対側にも描く
     for (const ox of [-MINIMAP_SIZE, 0, MINIMAP_SIZE]) for (const oy of [-MINIMAP_SIZE, 0, MINIMAP_SIZE]) {

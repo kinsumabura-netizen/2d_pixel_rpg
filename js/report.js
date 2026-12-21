@@ -97,7 +97,7 @@ function buildAdvice(c) {
     adv.push((usesPotion
       ? '毒のダメージが大きかったようです。回復薬は状態異常も治します。回復薬を使うタスクのHP条件を上げて、早めに使いましょう。紫色のLv表示の敵は毒攻撃をしてきます。'
       : '毒のダメージが大きかったようです。回復薬は状態異常も治します。「HPが50%以下 → 道具1を使用」を設定しましょう。') +
-      (st.trait.heavy ? '' : '板金鎧（重装）なら毒になりません。'));
+      (st.trait.heavy ? '' : '板金鎧（重装）なら毒が半分になります。'));
   }
   if (last && last.special) {
     adv.push(last.keyed

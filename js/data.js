@@ -33,7 +33,7 @@ const TRAIT_DEFS = {
   staffFocus: { name: '杖の心得', val: [0.6, 1], desc: v => `杖を装備している時、「近接に弱い」による攻撃速度の低下を軽減（強さ${pctText(v)}。杖のティアによる強さとの掛け算で、どちらもティア10なら低下なし）` },
   bowFocus: { name: '弓の心得', val: [0.6, 1], desc: v => `弓を装備している時、「近接に弱い」による攻撃速度の低下を軽減（強さ${pctText(v)}。弓のティアによる強さとの掛け算で、どちらもティア10なら低下なし）` },
   arrowGuard: { name: '矢よけ', val: [0.3, 0.5], desc: v => `遠距離攻撃のダメージ−${pctText(v)}` },
-  heavy: { name: '重装', val: [0.2, 0.4], desc: v => `受けるダメージ−${pctText(v)}、ねばねば・毒にならない` },
+  heavy: { name: '重装', val: [0.2, 0.4], desc: v => `受けるダメージ−${pctText(v)}、ねばねばにならない、毒が半減` },
 };
 
 function traitVal(name, tier) {
@@ -301,9 +301,27 @@ const ENEMY_DEFS = [
   // special: 時々使う特殊攻撃。charge 秒ためてから radius 以内に放つ。防具にキーアイテムを合成していないと noKeyDmg の固定ダメージ
   { name: '氷の巨人王', tpl: 'humanoid', lv: 10, env: [], boss: 'cold', drop: 'keyA', pal: { p: '#e4f4ff', q: '#4a8fd1', e: '#5fe0e8' }, scale: 2.6, speed: 26, range: 14, interval: 1.6, hpMul: 12, atkMul: 1.8, sight: 170, effect: 'ice' },
   { name: '炎竜王', tpl: 'dragon', lv: 10, env: [], boss: 'hot', drop: 'keyW', pal: { p: '#a8281a', q: '#4a0e08', e: '#ffef5a', w: '#ff9a2a' }, scale: 2.4, speed: 30, range: 60, interval: 1.7, hpMul: 12, atkMul: 1.7, sight: 170, ranged: 'fire', effect: 'fire' },
-  { name: '魔境の王', tpl: 'demon', lv: 10, env: [], boss: 'temperate', pal: { p: '#4a3a7a', q: '#1b1030', e: '#ff3b3b' }, scale: 2.6, speed: 32, range: 12, interval: 1.3, hpMul: 20, atkMul: 1.9, sight: 170,
+  // next: HPが0になると倒れずに、この名前の第2段階へ変身する（HP全快で再戦。討伐・ドロップ・仲間の判定は第2段階を倒した時）
+  { name: '魔境の王', tpl: 'demon', lv: 10, env: [], boss: 'temperate', next: '魔境の王・真の姿', pal: { p: '#4a3a7a', q: '#1b1030', e: '#ff3b3b' }, scale: 2.6, speed: 32, range: 12, interval: 1.3, hpMul: 20, atkMul: 1.9, sight: 170,
     keyRes: 10000, regen: 0.001, special: { name: '滅びの波動', every: [10, 14], charge: 2, radius: 110, noKeyDmg: 30000, keyAtkMul: 1.5 } },
+  // 魔境の王の第2段階。phase2 のボスは祭壇には直接現れない
+  { name: '魔境の王・真の姿', tpl: 'demon', lv: 10, env: [], boss: 'temperate', phase2: true, pal: { p: '#8a1a2a', q: '#14060a', e: '#ffef5a' }, scale: 3.0, speed: 36, range: 14, interval: 1.1, hpMul: 24, atkMul: 2.2, sight: 180,
+    keyRes: 10000, regen: 0.001, special: { name: '終焉の波動', every: [7, 10], charge: 1.6, radius: 130, noKeyDmg: 30000, keyAtkMul: 1.7 },
+    // 普通の攻撃のたびに、重み w でどれかを選ぶ。effect はその攻撃に付く状態異常、fx は飛んでくる弾の見た目
+    attacks: [
+      { name: '真魔の爪', w: 4 },
+      { name: '猛毒の瘴気', w: 2, effect: 'poison', fx: 'poison' },
+      { name: '獄炎', w: 2, effect: 'fire', fx: 'fire' },
+      { name: '氷獄の刃', w: 2, effect: 'ice', fx: 'ice' },
+    ] },
 ];
+
+// ボスを仲間にできるのは、ティア11のムチ（魔王のムチ）で攻撃した時だけ。確率は普通の敵よりずっと低い
+// 魔境の王は第2段階を倒した時に判定し、成功したら第1段階か第2段階のどちらかが仲間になる（第2段階はその BOSS_TAME_RARE の割合）
+const BOSS_TAME_TIER = 11;
+const BOSS_TAME_CHANCE = 0.01;
+const BOSS_TAME_RARE = 0.2;
+function bossTameChance(whipTier) { return whipTier >= BOSS_TAME_TIER ? BOSS_TAME_CHANCE : 0; }
 
 const ATTACK_NAMES = {
   'スライム': '体当たり', 'コウモリ': '噛みつき', 'ポイズンスライム': '毒の体当たり', 'ユキダマ': '氷の体当たり',
@@ -312,7 +330,7 @@ const ATTACK_NAMES = {
   'オーク': '斧の一撃', 'イエティ': '凍てつく拳', 'ヘルハウンド': '炎の牙', '魔導士': '魔法弾',
   '氷の精霊': '氷の魔法', '炎の魔導士': '炎の魔法', 'ゴーレム': '岩の拳', 'アイスゴーレム': '氷塊の拳',
   '溶岩ゴーレム': '溶岩の拳', 'デーモン': '魔爪', 'ドラゴン': '火炎ブレス', 'フロストドラゴン': '吹雪のブレス', 'レッドドラゴン': '業火のブレス', 'フェアリー': '妖精の一撃',
-  '氷の巨人王': '氷河の鉄槌', '炎竜王': '煉獄のブレス', '魔境の王': '魔王の爪',
+  '氷の巨人王': '氷河の鉄槌', '炎竜王': '煉獄のブレス', '魔境の王': '魔王の爪', '魔境の王・真の姿': '真魔の爪',
 };
 const EFFECT_NAMES = { poison: '毒', sticky: 'ねばねば', ice: '凍傷', fire: '熱い' };
 
@@ -335,7 +353,11 @@ function pickEnemyIndex(zoneLv, env) {
 // トドメを刺した敵の最大HP・攻撃・防御・移動速度のこの割合がペットに加算される
 const PET_GROW_RATE = 0.01;
 
-// 牧舎：連れ歩き枠（S.pet）とは別にペットを預けておく場所。最初は建っていない
+// 連れ歩き枠（S.pets）：最初は1匹。各地のボスを初めて倒すたびに1つ増える（S.bossFirst に記録）
+const PET_BASE_SLOTS = 1;
+function petSlots() { return PET_BASE_SLOTS + Object.keys(S.bossFirst || {}).length; }
+
+// 牧舎：連れ歩き枠とは別にペットを預けておく場所。最初は建っていない
 const RANCH_BUILD_COST = 2000;
 const RANCH_START_SLOTS = 2;
 const RANCH_MAX_SLOTS = 20;
@@ -386,15 +408,22 @@ function growPet(pet, e) {
 
 function ranchHasRoom() { return !!S.ranch && S.ranch.pets.length < S.ranch.slots; }
 // 連れ歩き枠が埋まっていて牧舎にも空きが無ければ、新しいペットは仲間にならない
-function canTame() { return !S.pet || ranchHasRoom(); }
+function canTame() { return S.pets.length < petSlots() || ranchHasRoom(); }
 
 // ---------- フィルタ ----------
 // minTier 未満の武器・防具は拾った瞬間に売却する（0 で無効）。noTame の敵は仲間にしない
 function autoSells(it) { return (it.kind === 'weapon' || it.kind === 'armor') && it.tier < S.filter.minTier; }
-function tameAllowed(idx) { return !ENEMY_DEFS[idx].boss && !S.filter.noTame.includes(idx); }
+function tameAllowed(idx) { return !S.filter.noTame.includes(idx); }
 
 // ネタバレ防止のため、フィルタには倒したことのある敵だけを出す
 function markDefeated(idx) { S.defeated[idx] = 1; }
+
+// 魔王のムチ（ティア11のムチ）を一度でも手にしたら、ペットのフィルタにボスも出す（手放しても出したまま）
+function knowsBossTaming() {
+  if (!S.bossWhip && [S.equip.weapon, ...S.inv, ...S.storage, ...(S.pile ? S.pile.items : [])]
+    .some(it => it && it.base === 'whip' && it.tier >= BOSS_TAME_TIER)) S.bossWhip = true;
+  return !!S.bossWhip;
+}
 
 // ムチを手にしたことがあれば、ペットのフィルタを出す
 function knowsTaming() {
@@ -463,6 +492,17 @@ function condLabel(key) {
 // 行動で指定できる方角（DIRS の16方位のうち8方位）
 const MOVE_DIRS = [0, 2, 4, 6, 8, 10, 12, 14];
 
+// 「〜の果て」：各地の奥地（ボスの祭壇）へ向かう。探索の最深がLv10になると選べるようになる
+// 東西の果ては同じ魔境の最奥につながっているので、東なら東回り・西なら西回りで向かう（sign）
+const END_KEYS = ['n', 's', 'e', 'w'];
+const END_DIRS = {
+  n: { name: '北の果て', lair: 'cold' },
+  s: { name: '南の果て', lair: 'hot' },
+  e: { name: '東の果て', lair: 'temperate', sign: 1 },
+  w: { name: '西の果て', lair: 'temperate', sign: -1 },
+};
+function endsUnlocked() { return S.stats.maxLv >= 10; }
+
 // A〜C は自由なパターン、R は帰城。出撃時は A から始まる
 const PATTERN_KEYS = ['A', 'B', 'C', 'R'];
 function patternName(k) { return k === 'R' ? '帰城' : `パターン${k}`; }
@@ -477,6 +517,7 @@ function actLabel(key) {
   if (key === 'roam') return '周辺を散策する';
   if (key === 'wait') return '待つ';
   if (key.startsWith('dir_')) return `${DIRS[+key.slice(4)]}に向かって進む`;
+  if (key.startsWith('end_')) return `${END_DIRS[key.slice(4)].name}に向かって進む`;
   if (key.startsWith('tool_')) return `道具${+key.slice(5) + 1}を使用`;
   return key;
 }
@@ -491,8 +532,8 @@ function condHasTarget(cond) {
 function ruleIssue(rule, equip, pileTaken, pat) {
   const { cond, act } = rule;
   if (act === 'wait' || cond.startsWith('pet_')) {
-    if (!S.pet) return 'ペットがいないため、この行は無視されます';
-    if (G && G.pet && G.pet.dead) return 'ペットが倒れて城に戻ったため、この行は無視されます';
+    if (!S.pets.length) return 'ペットがいないため、この行は無視されます';
+    if (G && G.pets.length && G.pets.every(pt => pt.dead)) return 'ペットが全員倒れて城に戻ったため、この行は無視されます';
   }
   if (act.startsWith('pat_')) {
     const to = act.slice(4);
@@ -566,7 +607,7 @@ function returnIssues() {
   }
   list.forEach((r, i) => {
     if (r.cond !== 'always' || (homeIdx >= 0 && i > homeIdx)) return;
-    if (r.act.startsWith('dir_') || r.act === 'roam' || (r.act === 'wait' && S.pet)) {
+    if (r.act.startsWith('dir_') || r.act.startsWith('end_') || r.act === 'roam' || (r.act === 'wait' && S.pets.length)) {
       issues.push(`${i + 1}番目「${condLabel(r.cond)} → ${actLabel(r.act)}」が常に実行されるため、城に向かいません。`);
     } else if (r.act.startsWith('pat_') && r.act !== 'pat_R' && S.patterns[r.act.slice(4)].length) {
       issues.push(`${i + 1}番目「${condLabel(r.cond)} → ${actLabel(r.act)}」で、すぐに別のパターンへ切り替わってしまいます。`);
@@ -600,7 +641,8 @@ function newSave() {
     inv: [],
     storage: [],
     pile: null,
-    pet: null,
+    pets: [], // 連れ歩くペット（最大 petSlots() 匹）
+    bossFirst: {}, // 一度でも倒したボス（LAIRS の key → true）。連れ歩き枠が増える
     ranch: null,
     ranchUnlocked: false,
     filter: { minTier: 0, noTame: [] },
@@ -611,6 +653,7 @@ function newSave() {
     toolsV: 2,
     spdV: 1,
     mapTiles: MAP_TILES,
+    foundLairs: {}, // 見つけた奥地の祭壇（LAIRS の key → true）
     message: { type: 'info', text: `ようこそ！ 最初は武器も防具もありません。城の近くでアイテムを拾い集めましょう。道具1の回復薬は、城に戻るたびに${POTION_MAX}個まで補充されます。行動タスクを整えたら「城の外へ出撃する」を押してください。北は寒冷地帯、南は火山地帯です。` },
   };
   refillPotion();
@@ -684,13 +727,18 @@ function loadGame() {
       S = s;
       if (typeof S.gold !== 'number') S.gold = 0;
       if (!Array.isArray(S.storage)) S.storage = [];
-      S.pet = migratePet(S.pet) || null;
+      // 旧データ：1匹だけだった連れ歩きのペット（S.pet）を配列へ
+      if (!Array.isArray(S.pets)) S.pets = S.pet ? [S.pet] : [];
+      delete S.pet;
+      S.pets = S.pets.map(migratePet);
+      if (!S.bossFirst) S.bossFirst = {};
       if (S.ranch === undefined) S.ranch = null;
-      if (S.pet) S.ranchUnlocked = true;
+      if (S.pets.length) S.ranchUnlocked = true;
       if (!S.filter) S.filter = { minTier: 0, noTame: [] };
       if (!S.defeated) S.defeated = {};
+      if (!S.foundLairs) S.foundLairs = {};
       // 仲間にしたペットは倒したことがある扱い
-      for (const pet of [S.pet, ...(S.ranch ? S.ranch.pets : [])]) if (pet) markDefeated(pet.idx);
+      for (const pet of [...S.pets, ...(S.ranch ? S.ranch.pets : [])]) markDefeated(pet.idx);
       if (!S.patterns) {
         // 旧データ：1つだったタスク一覧をパターンAへ移し、帰還は帰城パターンに任せる
         S.patterns = defaultPatterns();
