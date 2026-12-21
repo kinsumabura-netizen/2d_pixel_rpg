@@ -147,6 +147,12 @@ select {
 .rule.invalid { background: #1f1d26; }
 .rule.invalid select, .rule.invalid .arrow { opacity: 0.45; }
 .rule.invalid .num { background: #6a6577; }
+.toggle-btn { min-width: 36px; font-weight: bold; }
+.toggle-btn.is-on { color: #7dff8a; }
+.toggle-btn.is-off { color: #9a93a8; }
+.rule.off { background: #1a1820; border-style: dashed; border-color: #3a3548; }
+.rule.off select, .rule.off .arrow { opacity: 0.35; }
+.rule.off .num { background: #4a4558; color: #9a93a8; }
 .rule-warn { display: none; color: #9a93a8; font-size: 11px; margin: 4px 0 0 30px; }
 .rule.show-warn .rule-warn { display: block; }
 .rule-menu {
@@ -285,6 +291,28 @@ button.sell { background: #6b5320; box-shadow: inset -2px -2px 0 #4a3914, inset 
 .synth-preview { grid-column: 1 / -1; font-size: 12px; line-height: 1.6; background: #2a2638; border: 2px solid #120f1a; padding: 6px 8px; }
 .synth-preview .up { color: #7dff8a; }
 .keyed { font-size: 11px; color: #ffcf6b; margin-top: 1px; }
+
+/* 装備の詳細（特性の説明・合成の伸びやすさ）は「詳細」ボタンで開閉する */
+.detail-btn {
+  margin-left: 6px; padding: 0 6px; font-size: 11px; line-height: 1.6;
+  vertical-align: 1px; box-shadow: none;
+}
+.item-detail { display: none; margin-top: 3px; padding: 4px 6px; background: rgba(0, 0, 0, 0.25); border-radius: 3px; }
+.item-body.open .item-detail { display: block; }
+.item-body.open .traits.brief { display: none; }
+.item-detail .traits { flex-direction: column; gap: 2px; margin-top: 0; }
+
+/* 初めて城に戻った時の「所持品」の案内 */
+.panel.guide-mark { outline: 3px solid #ffd86b; outline-offset: 2px; animation: guide-pulse 1.2s ease-in-out infinite; }
+@keyframes guide-pulse { 50% { outline-color: rgba(255, 216, 107, 0.35); } }
+.guide-tip {
+  position: relative; margin-bottom: 10px; padding: 6px 10px;
+  background: #ffd86b; color: #1b1b2f; font-size: 13px; border-radius: 4px; cursor: pointer;
+}
+.guide-tip::after {
+  content: ''; position: absolute; left: 24px; bottom: -8px;
+  border: 8px solid transparent; border-bottom: 0; border-top-color: #ffd86b;
+}
 .key-synth { grid-column: 1 / -1; font-size: 12px; line-height: 1.6; }
 .key-synth:not(:empty) { background: #3a2a1a; border: 2px solid #120f1a; padding: 6px 8px; }
 .synth-btn { margin-top: 6px; width: 100%; }
@@ -402,6 +430,8 @@ button.sell { background: #6b5320; box-shadow: inset -2px -2px 0 #4a3914, inset 
 
 #hud-controls { right: 10px; bottom: 10px; display: flex; gap: 4px; }
 #hud-controls button.on { background: #ffd86b; color: #1b1b2f; box-shadow: none; }
+/* 早送りの記号は字間を詰めて1つの記号に見せる */
+#hud-controls .speed-btn { min-width: 40px; font-size: 16px; line-height: 1; letter-spacing: -1px; font-weight: bold; }
 
 #overlay {
   position: absolute; inset: 0;

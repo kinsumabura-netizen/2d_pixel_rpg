@@ -79,12 +79,18 @@ function startSortie() {
   if (S.pile) G.items.push({ isItem: true, pile: true, x: S.pile.x, y: S.pile.y, bob: 0, _d: 0 });
   G.pets = S.pets.map((sp, i) => spawnPet(sp, G.player.x - 14 - i * 10, G.player.y + (i % 2 ? 6 : 0)));
   S.message = null;
+  const first = S.stats.sorties === 0;
+  if (first) S.castleGuide = true; // 初めて城に戻った時に城の案内を出す
   S.stats.sorties++;
   S.sortie = { x: G.player.x, y: G.player.y };
   saveGame();
   for (let i = 0; i < 200 && G.enemies.length < 12; i++) trySpawnEnemy(true);
   for (let i = 0; i < 100 && G.items.filter(it => !it.pile).length < 4; i++) trySpawnItem(true);
   addLog('城を出発した');
+  if (first) {
+    addLog('勇者は「行動タスク」に従って自動で戦い、アイテムを拾います');
+    addLog('HPが減ったり装備を集めたりすると、自動で城へ帰ります');
+  }
   showField();
 }
 
@@ -128,6 +134,8 @@ function finishSortie() {
   if (G.slotUp) html += `<br><span class="pet-line">連れ歩けるペットの枠が増えました（${G.slotUp}匹まで）</span>`;
   if (G.tamed.length) html += `<br>仲間になったペット：<span class="pet-line">${G.tamed.map(escapeHtml).join('、')}</span>`;
   html += `<br><small>撃破 ${G.kills}体 ／ 最深 Lv${G.maxLv}</small>`;
+  // 初回は自動で出撃したので、帰ってきた城で何ができるかをここで紹介する
+  if (S.stats.sorties === 1) html += '<br><br>' + escapeHtml(castleIntroText());
   if (G.tamed.length && !S.ranchUnlocked) {
     S.ranchUnlocked = true;
     S.ranchIntro = true;

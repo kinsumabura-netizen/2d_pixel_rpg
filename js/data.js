@@ -531,6 +531,7 @@ function condHasTarget(cond) {
 // pileTaken: 出撃中に遺失物を拾ったか / pat: そのタスクが属するパターン
 function ruleIssue(rule, equip, pileTaken, pat) {
   const { cond, act } = rule;
+  if (rule.off) return '無効化しているため、この行は無視されます';
   if (act === 'wait' || cond.startsWith('pet_')) {
     if (!S.pets.length) return 'ペットがいないため、この行は無視されます';
     if (G && G.pets.length && G.pets.every(pt => pt.dead)) return 'ペットが全員倒れて城に戻ったため、この行は無視されます';
@@ -538,7 +539,7 @@ function ruleIssue(rule, equip, pileTaken, pat) {
   if (act.startsWith('pat_')) {
     const to = act.slice(4);
     if (to === pat) return `${patternName(to)}の中なので、すでに開始済みです。この行は無視されます`;
-    if (!S.patterns[to].length) return `${patternName(to)}にタスクが無いため、この行は無視されます`;
+    if (!enabledRules(to).length) return `${patternName(to)}に有効なタスクが無いため、この行は無視されます`;
   }
   if ((act === 'move' || act === 'attack') && !condHasTarget(cond)) {
     return 'この条件にはターゲットが無いため、この行は無視されます';
@@ -596,20 +597,20 @@ function defaultRules(k) {
 // 帰城パターンで城に帰れなくなる設定を検出する
 function returnIssues() {
   const list = S.patterns.R;
-  if (!list.length) return ['帰城のタスクが1つもありません。「無条件 → 城に向かって進む」を追加してください。'];
+  if (!enabledRules('R').length) return ['帰城の有効なタスクが1つもありません。「無条件 → 城に向かって進む」を追加するか、無効化を解除してください。'];
   const issues = [];
-  if (!list.some(r => r.act === 'castle')) {
-    issues.push('帰城のタスクに「城に向かって進む」がありません。');
+  if (!list.some(r => !r.off && r.act === 'castle')) {
+    issues.push('帰城のタスクに有効な「城に向かって進む」がありません。');
   }
-  const homeIdx = list.findIndex(r => r.cond === 'always' && r.act === 'castle');
-  if (list.some(r => r.act === 'castle') && homeIdx < 0) {
+  const homeIdx = list.findIndex(r => !r.off && r.cond === 'always' && r.act === 'castle');
+  if (list.some(r => !r.off && r.act === 'castle') && homeIdx < 0) {
     issues.push('「無条件 → 城に向かって進む」がないため、どの条件にも当てはまらないと立ち止まってしまいます。');
   }
   list.forEach((r, i) => {
-    if (r.cond !== 'always' || (homeIdx >= 0 && i > homeIdx)) return;
+    if (r.off || r.cond !== 'always' || (homeIdx >= 0 && i > homeIdx)) return;
     if (r.act.startsWith('dir_') || r.act.startsWith('end_') || r.act === 'roam' || (r.act === 'wait' && S.pets.length)) {
       issues.push(`${i + 1}番目「${condLabel(r.cond)} → ${actLabel(r.act)}」が常に実行されるため、城に向かいません。`);
-    } else if (r.act.startsWith('pat_') && r.act !== 'pat_R' && S.patterns[r.act.slice(4)].length) {
+    } else if (r.act.startsWith('pat_') && r.act !== 'pat_R' && enabledRules(r.act.slice(4)).length) {
       issues.push(`${i + 1}番目「${condLabel(r.cond)} → ${actLabel(r.act)}」で、すぐに別のパターンへ切り替わってしまいます。`);
     }
   });
@@ -622,6 +623,12 @@ function defaultPatterns() {
   return p;
 }
 
+// 無効化していないタスク（実行や警告の判定用）
+function enabledRules(k) {
+  return S.patterns[k].filter(r => !r.off);
+}
+
+// 無効化中のものも含むすべてのタスク（データの移行用）
 function allRules() {
   return PATTERN_KEYS.flatMap(k => S.patterns[k]);
 }

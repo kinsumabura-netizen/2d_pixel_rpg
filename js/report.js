@@ -73,7 +73,7 @@ function enemyAdvice(c) {
   const runSpeed = st.speed * (st.flee ? 1.3 : 1);
   const fast = pick(h => h.retreating && h.eSpeed > runSpeed);
   if (fast) {
-    const R = S.patterns.R;
+    const R = enabledRules('R');
     const atkIdx = R.findIndex(r => r.act === 'attack' && r.cond.startsWith('inrange'));
     const homeIdx = R.findIndex(r => r.act === 'castle' && r.cond === 'always');
     adv.push(`${fast.enemy}の移動速度（${fast.eSpeed}）は勇者（${Math.round(runSpeed)}）より速く、城へ帰る途中で追いつかれていました。` +
@@ -91,7 +91,7 @@ function buildAdvice(c) {
   const share = kind => total ? recent.filter(h => h.kind === kind).reduce((a, h) => a + h.amount, 0) / total : 0;
   const toolSlotOf = pred => eq.tools.findIndex(t => t && pred(TOOL_DEFS[t.base], t));
   const potion = eq.tools[0];
-  const usesPotion = allRules().some(r => r.act === 'tool_0');
+  const usesPotion = PATTERN_KEYS.some(k => enabledRules(k).some(r => r.act === 'tool_0'));
 
   if ((last && last.kind === 'poison') || share('poison') >= 0.3) {
     adv.push((usesPotion
@@ -139,9 +139,9 @@ function buildAdvice(c) {
   }
 
   // 帰還の判定は出撃時のパターンAで行う
-  const startRules = S.patterns.A;
+  const startRules = enabledRules('A');
   const isRetreat = act => act === 'castle' ||
-    (act.startsWith('pat_') && act !== 'pat_A' && S.patterns[act.slice(4)].some(r => r.act === 'castle'));
+    (act.startsWith('pat_') && act !== 'pat_A' && enabledRules(act.slice(4)).some(r => r.act === 'castle'));
   const retreat = startRules.findIndex(r => isRetreat(r.act) && r.cond.startsWith('hp_le_'));
   const firstFight = startRules.findIndex(r => (r.act === 'attack' || r.act === 'move') && !ruleIssue(r, eq, true, 'A'));
   if (retreat < 0) {

@@ -9,6 +9,29 @@ function showCastle() {
   $('#field').classList.add('hidden');
   $('#castle').classList.remove('hidden');
   renderCastle();
+  if (S.castleGuide) {
+    delete S.castleGuide;
+    saveGame();
+    collapseAllPanels(); // 初めての城は情報が多いので、パネルを全部閉じた状態から始める
+    showInvGuide();
+  }
+}
+
+// 初めて城に戻った時、拾ったアイテムがどこに入るかを「所持品」パネルに印を付けて教える
+function showInvGuide() {
+  hideInvGuide();
+  const panel = $('#inv-panel');
+  panel.classList.add('guide-mark');
+  const tip = el('div', 'guide-tip', '拾ったアイテムは、この「所持品」に入ります。見出しを押すと開きます');
+  tip.id = 'inv-guide';
+  tip.onclick = hideInvGuide;
+  panel.before(tip);
+}
+
+function hideInvGuide() {
+  $('#inv-panel').classList.remove('guide-mark');
+  const tip = $('#inv-guide');
+  if (tip) tip.remove();
 }
 
 function renderCastle() {
@@ -272,14 +295,21 @@ function renderRules() {
   if (!list.length) box.appendChild(el('div', 'muted', 'タスクがありません。「＋ タスクを追加」で追加してください。'));
   list.forEach((r, i) => {
     const issue = ruleIssue(r, S.equip, false, pat);
-    const row = el('div', 'rule' + (issue ? ' invalid' : ''));
+    const row = el('div', 'rule' + (r.off ? ' off' : issue ? ' invalid' : ''));
     const main = el('div', 'rule-main');
     main.appendChild(el('span', 'num', String(i + 1)));
     main.appendChild(condEditor(r));
     main.appendChild(el('span', 'arrow', '→'));
     main.appendChild(actEditor(r, pat));
     const btns = el('div', 'rule-btns');
-    if (issue) {
+    // 一時的に使わないタスクは、消さずに無効化しておける
+    const tg = smallBtn(r.off ? 'OFF' : 'ON', r.off ? '無効化中：押すと有効に戻します' : '有効：押すと一時的に無効化します', () => {
+      if (r.off) delete r.off; else r.off = true;
+      commitRules();
+    });
+    tg.classList.add('toggle-btn', r.off ? 'is-off' : 'is-on');
+    btns.appendChild(tg);
+    if (issue && !r.off) {
       const warn = smallBtn('⚠', issue, () => row.classList.toggle('show-warn'));
       warn.classList.add('warn-btn');
       btns.appendChild(warn);
@@ -358,9 +388,37 @@ function keyedHtml(it) {
   return it.keyed ? `<div class="keyed">${escapeHtml(KEYED_DESC[it.kind])}</div>` : '';
 }
 
-function itemBodyHtml(it) {
-  return `<div class="name">${itemNameHtml(it)}</div><div class="sub">${escapeHtml(itemStatText(it))}</div>${keyedHtml(it)}${traitHtml(it)}${growHtml(it)}${egoHtml(it)}`;
+// 特性の名前だけを並べた短い表示（詳細を閉じている時用）
+function traitBriefHtml(it) {
+  const traits = itemTraits(it);
+  if (!traits.length) return '';
+  return `<div class="traits brief">${traits.map(t => `<span class="trait${TRAIT_DEFS[t].bad ? ' bad' : ''}">${escapeHtml(TRAIT_DEFS[t].name)}</span>`).join('')}</div>`;
 }
+
+// 特性の説明と合成の伸びやすさは長くなるので、「詳細」ボタンで開いた時だけ表示する
+const detailOpen = new Set(); // 詳細を開いているアイテムの uid（描き直しても開いたままにする）
+
+function itemBodyHtml(it) {
+  const detail = traitHtml(it) + growHtml(it);
+  const open = detail && detailOpen.has(it.uid);
+  const btn = detail ? `<button class="detail-btn" data-uid="${it.uid}">${open ? '閉じる' : '詳細'}</button>` : '';
+  return `<div class="item-body${open ? ' open' : ''}"><div class="name">${itemNameHtml(it)}${btn}</div>` +
+    `<div class="sub">${escapeHtml(itemStatText(it))}</div>${keyedHtml(it)}${traitBriefHtml(it)}${egoHtml(it)}` +
+    (detail ? `<div class="item-detail">${detail}</div>` : '') + '</div>';
+}
+
+// 一括売却モードの行クリックより先に受け取るため、捕捉フェーズで処理する
+document.addEventListener('click', e => {
+  const b = e.target.closest('.detail-btn');
+  if (!b) return;
+  e.stopPropagation();
+  const uid = +b.dataset.uid;
+  const body = b.closest('.item-body');
+  const open = !body.classList.contains('open');
+  if (open) detailOpen.add(uid); else detailOpen.delete(uid);
+  body.classList.toggle('open', open);
+  b.textContent = open ? '閉じる' : '詳細';
+}, true);
 
 function lockBtn(it) {
   const b = el('button', 'sub-btn lock-btn' + (it.locked ? ' on' : ''), it.locked ? 'ロック中' : 'ロック');
@@ -1048,7 +1106,14 @@ function handleInterruptedSortie() {
   S.sortie = null;
   S.message = {
     type: 'bad',
-    text: '前回の出撃中にページが閉じられたため、倒れた扱いになりました。' + (dropped.length ? '装備は最後にいた場所に落ちています。' : ''),
+    text: '前回の出撃中にページが閉じられたため、倒れた扱いになりました。' + (dropped.length ? '装備は最後にいた場所に落ちています。' : '')
+      + (S.stats.sorties === 1 ? castleIntroText() : ''),
   };
   saveGame();
+}
+
+// 初回は自動で出撃するので、初めて城に戻ったときに城でできることを紹介する
+function castleIntroText() {
+  return 'ここは城です。拾った武器・防具を「装備」で身につけ、「行動タスク」で勇者の動き方を決められます。'
+    + `道具1の回復薬は、城に戻るたびに${POTION_MAX}個まで補充されます。準備ができたら「城の外へ出撃する」を押しましょう。北は寒冷地帯、南は火山地帯です。`;
 }

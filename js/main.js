@@ -71,7 +71,7 @@ function init() {
   $('#hud-rules').onclick = () => { if ($('#hud').classList.contains('rules-open')) toggleRules(); };
   $('#go-home').onclick = () => {
     if (!G || G.ending || G.pattern === 'R') return;
-    if (!S.patterns.R.length) { gameAlert('帰城のタスクが1つもないため、切り替えられません。'); return; }
+    if (!enabledRules('R').length) { gameAlert('帰城の有効なタスクが1つもないため、切り替えられません。'); return; }
     switchPattern('R');
   };
   $('#giveup').onclick = () => {
@@ -84,13 +84,22 @@ function init() {
   setupFoldablePanels();
 
   getMinimapBase();
-  showCastle();
+  // 初めて遊ぶ人は城の設定画面を飛ばして、すぐ冒険を始める（設定は初回の帰還後に紹介する）
+  if (S.stats.sorties === 0) startSortie();
+  else showCastle();
   requestAnimationFrame(frame);
 }
 
 // 城の中のパネルを見出しのクリックで折りたたむ。開閉状態はセーブとは別に保存する
 const FOLD_KEY = 'dotquest_fold_v1';
 const FOLDABLE_PANELS = ['rules-panel', 'equip-panel', 'synth-panel', 'inv-panel', 'storage-panel', 'filter-panel', 'ranch-panel'];
+
+const panelFolders = {}; // パネルの id → 開閉する関数
+
+function saveFoldState() {
+  const now = FOLDABLE_PANELS.filter(p => $('#' + p).classList.contains('collapsed'));
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify(now)); } catch (e) { /* 保存不可の環境では無視 */ }
+}
 
 function setupFoldablePanels() {
   let folded = [];
@@ -105,13 +114,19 @@ function setupFoldablePanels() {
       mark.textContent = collapsed ? '▶ 開く' : '▼ 閉じる';
       h2.title = collapsed ? 'クリックで開く' : 'クリックで折りたたむ';
     };
+    panelFolders[id] = apply;
     apply(folded.includes(id));
     h2.onclick = () => {
       apply(!panel.classList.contains('collapsed'));
-      const now = FOLDABLE_PANELS.filter(p => $('#' + p).classList.contains('collapsed'));
-      try { localStorage.setItem(FOLD_KEY, JSON.stringify(now)); } catch (e) { /* 保存不可の環境では無視 */ }
+      saveFoldState();
+      if (id === 'inv-panel') hideInvGuide();
     };
   }
+}
+
+function collapseAllPanels() {
+  for (const id of FOLDABLE_PANELS) panelFolders[id](true);
+  saveFoldState();
 }
 
 window.addEventListener('DOMContentLoaded', init);
