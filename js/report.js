@@ -51,7 +51,7 @@ function enemyAdvice(c) {
   if (!total) return adv;
   const pick = (pred) => {
     const by = {};
-    for (const h of recent) if (h.kind === 'enemy' && h.enemy && pred(h)) by[h.enemy] = (by[h.enemy] || 0) + h.amount;
+    for (const h of recent) if (h.kind === 'enemy' && h.enemy && !h.special && pred(h)) by[h.enemy] = (by[h.enemy] || 0) + h.amount;
     const top = Object.keys(by).sort((a, b) => by[b] - by[a])[0];
     return top && by[top] / total >= 0.3 ? recent.find(h => h.enemy === top) : null;
   };
@@ -98,6 +98,11 @@ function buildAdvice(c) {
       ? '毒のダメージが大きかったようです。回復薬は状態異常も治します。回復薬を使うタスクのHP条件を上げて、早めに使いましょう。紫色のLv表示の敵は毒攻撃をしてきます。'
       : '毒のダメージが大きかったようです。回復薬は状態異常も治します。「HPが50%以下 → 道具1を使用」を設定しましょう。') +
       (st.trait.heavy ? '' : '板金鎧（重装）なら毒になりません。'));
+  }
+  if (last && last.special) {
+    adv.push(last.keyed
+      ? `${last.enemy}の「${last.special}」で倒れました。赤い円が広がり切ると発動します。HPに余裕を持って挑み、回復薬を早めに使いましょう。`
+      : `${last.enemy}の「${last.special}」は、防具に${TOOL_DEFS.keyA.name}（寒冷の奥地のボスが落とす）を合成していないと${last.amount}もの固定ダメージになり、耐えられません。`);
   }
   const enemyAdv = enemyAdvice(c);
   adv.push(...enemyAdv);

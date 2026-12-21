@@ -1,7 +1,8 @@
 'use strict';
 
 const TILE = 16;
-const MAP_TILES = 512;
+// 768マス四方（Lv1〜9の範囲は変えず、その外側のLv10を広げている）
+const MAP_TILES = 768;
 const WORLD = TILE * MAP_TILES;
 const HALF = WORLD / 2;
 const CASTLE_X = HALF;

@@ -13,7 +13,47 @@ const BIOMES = {
   ice: { name: '氷原', colors: ['#bfe0f2', '#b4d8ec'], decor: [['crystalI', 0.05], ['pineS', 0.03], ['rockW', 0.02]], env: 'cold', sev: 2 },
   volcano: { name: '火山地帯', colors: ['#55413d', '#4d3a37'], decor: [['rockV', 0.05], ['lava', 0.04]], env: 'hot', sev: 1 },
   lava: { name: '溶岩地帯', colors: ['#3d2b29', '#362523'], decor: [['rockV', 0.04], ['lava', 0.12]], env: 'hot', sev: 2 },
+  // Lv10の奥地（ボスの居場所）。中心の祭壇まわりは arena 色の石畳になる
+  abyss: { name: '魔境の最奥', colors: ['#2f2340', '#2a1f3a'], arena: ['#4a3f5a', '#433852'], decor: [['crystalP', 0.10], ['dead', 0.05], ['rockV', 0.03]] },
+  glacier: { name: '凍てつく最奥', colors: ['#9cc6e2', '#93bedb'], arena: ['#d4e6f2', '#cadeec'], decor: [['crystalI', 0.12], ['rockW', 0.03]], env: 'cold', sev: 2 },
+  crater: { name: '灼熱の火口', colors: ['#2a1a18', '#241614'], arena: ['#5e3a30', '#56342b'], decor: [['lava', 0.20], ['rockV', 0.05]], env: 'hot', sev: 2 },
 };
+
+// Lv10の奥地。城から見た位置（マス）で指定する。温帯・寒冷・火山の各Lv10でいちばん城から遠い所に置いてある
+// （東西の果ては同じ場所につながっているので、dx = ±MAP_TILES/2 は東の果て＝西の果て）
+// ボスを置くときは LAIRS の x, y（ワールド座標）が祭壇の位置になる
+const LAIR_RADIUS = 22;
+const ARENA_RADIUS = 5;
+const LAIRS = [
+  { key: 'temperate', biome: 'abyss', dx: MAP_TILES / 2, dy: 0 },
+  { key: 'cold', biome: 'glacier', dx: MAP_TILES / 2, dy: -MAP_TILES / 4 },
+  { key: 'hot', biome: 'crater', dx: MAP_TILES / 2, dy: MAP_TILES / 4 },
+].map(l => {
+  const tx = ((CASTLE_X / TILE + l.dx) % MAP_TILES + MAP_TILES) % MAP_TILES;
+  const ty = ((CASTLE_Y / TILE + l.dy) % MAP_TILES + MAP_TILES) % MAP_TILES;
+  return Object.assign(l, { name: BIOMES[l.biome].name, tx, ty, x: (tx + 0.5) * TILE, y: (ty + 0.5) * TILE });
+});
+
+// ループを考慮したマス単位の差
+function tdelta(a, b) {
+  let d = (b - a) % MAP_TILES;
+  if (d > MAP_TILES / 2) d -= MAP_TILES;
+  else if (d < -MAP_TILES / 2) d += MAP_TILES;
+  return d;
+}
+
+// (tx, ty) が奥地なら { lair, r（祭壇からの距離） } を返す
+function lairAt(tx, ty) {
+  for (const l of LAIRS) {
+    const r = Math.hypot(tdelta(l.tx, tx), tdelta(l.ty, ty));
+    if (r < LAIR_RADIUS + (fbm(tx, ty, 41) - 0.5) * 10) return { lair: l, r };
+  }
+  return null;
+}
+
+function lairAtXY(x, y) {
+  return lairAt(Math.floor(wrap(x) / TILE), Math.floor(wrap(y) / TILE));
+}
 const TEMPERATE_BY_LV = ['grass', 'grass', 'forest', 'deepforest', 'wasteland', 'desert', 'badlands', 'badlands', 'dark', 'dark'];
 const PLAZA_COLORS = ['#9b968c', '#928d83'];
 const ROAD_COLORS = ['#b8986a', '#b0905f'];
@@ -45,8 +85,15 @@ function tileInfo(tx, ty) {
   let kind = 'biome';
   if (d < 7) kind = 'plaza';
   else if ((Math.abs(dx) < 1 || Math.abs(dy) < 1) && d < 36 + fbm(tx, ty, 21) * 10) kind = 'road';
+  const la = lairAt(tx, ty);
+  let lair = null;
+  if (la) {
+    lair = la.lair.key;
+    biome = la.lair.biome;
+    if (la.r < ARENA_RADIUS) kind = 'arena';
+  }
   const b = BIOMES[biome];
-  return { kind, lv, d, tx, ty, biome, env: b.env || null, sev: b.sev || 0 };
+  return { kind, lv, d, tx, ty, biome, env: b.env || null, sev: b.sev || 0, lair };
 }
 
 function infoAt(x, y) {
@@ -117,6 +164,19 @@ function drawCrystal(x, px, py, h, col, colL) {
   R(x, OUTLINE, ox + 5, oy + 6, 3, 5); R(x, col, ox + 6, oy + 7, 1, 3);
 }
 
+// 奥地の中心に置く祭壇（ボスの出現位置の目印）。col は灯の色
+const ALTAR_GLOW = { abyss: ['#9a5cf0', '#e0c8ff'], glacier: ['#4fb4f0', '#ffffff'], crater: ['#ff6a1f', '#ffd23f'] };
+function drawAltar(x, px, py, biome) {
+  const [g, gl] = ALTAR_GLOW[biome];
+  R(x, OUTLINE, px + 1, py + 9, 14, 6);
+  R(x, '#6a6460', px + 2, py + 10, 12, 4);
+  R(x, '#8f8984', px + 2, py + 10, 12, 1);
+  R(x, OUTLINE, px + 4, py + 3, 8, 7);
+  R(x, '#7a7470', px + 5, py + 4, 6, 6);
+  R(x, g, px + 6, py + 5, 4, 3);
+  R(x, gl, px + 7, py + 5, 2, 1);
+}
+
 function drawDecor(x, info, px, py) {
   const h = hash2(info.tx, info.ty, 99);
   const table = BIOMES[info.biome].decor;
@@ -146,6 +206,7 @@ function baseColor(info, h) {
   const i = h < 0.5 ? 0 : 1;
   if (info.kind === 'plaza') return PLAZA_COLORS[i];
   if (info.kind === 'road') return ROAD_COLORS[i];
+  if (info.kind === 'arena') return BIOMES[info.biome].arena[i];
   return BIOMES[info.biome].colors[i];
 }
 
@@ -166,15 +227,20 @@ function renderChunk(cx, cy) {
       const h = hash2(info.tx, info.ty, 3);
       const px = i * TILE, py = j * TILE;
       R(x, baseColor(info, h), px, py, TILE, TILE);
-      if (info.kind === 'plaza') {
-        R(x, '#7f7a70', px, py + 15, 16, 1);
-        R(x, '#7f7a70', px + ((info.ty % 2) ? 7 : 15), py, 1, 16);
+      if (info.kind === 'plaza' || info.kind === 'arena') {
+        const line = info.kind === 'plaza' ? '#7f7a70' : 'rgba(0,0,0,0.25)';
+        R(x, line, px, py + 15, 16, 1);
+        R(x, line, px + ((info.ty % 2) ? 7 : 15), py, 1, 16);
       } else {
         const h3 = hash2(info.tx, info.ty, 5);
         const speck = info.kind === 'road' ? '#9c7d52' : baseColor(info, 1 - h);
         R(x, speck, px + Math.floor(h3 * 14), py + Math.floor((h3 * 31) % 14), 2, 1);
       }
     }
+  }
+  for (const l of LAIRS) {
+    const i = tdelta(cx * CHUNK, l.tx), j = tdelta(cy * CHUNK, l.ty);
+    if (i >= 0 && i < CHUNK && j >= 0 && j < CHUNK) drawAltar(x, i * TILE, j * TILE, l.biome);
   }
   for (const info of infos) {
     if (info.kind !== 'biome') continue;
@@ -236,6 +302,15 @@ function getMinimapBase() {
   x.fillStyle = OUTLINE; x.fillRect(cs - 4, cs - 4, 8, 8);
   x.fillStyle = '#ffffff'; x.fillRect(cs - 3, cs - 3, 6, 6);
   x.fillStyle = '#c03a3a'; x.fillRect(cs - 3, cs - 3, 6, 2);
+  // 奥地の祭壇
+  for (const l of LAIRS) {
+    const mx = Math.floor(l.tx / step), my = Math.floor(l.ty / step);
+    // 端にかかる印はループの反対側にも描く
+    for (const ox of [-MINIMAP_SIZE, 0, MINIMAP_SIZE]) for (const oy of [-MINIMAP_SIZE, 0, MINIMAP_SIZE]) {
+      x.fillStyle = OUTLINE; x.fillRect(mx + ox - 3, my + oy - 3, 6, 6);
+      x.fillStyle = ALTAR_GLOW[l.biome][0]; x.fillRect(mx + ox - 2, my + oy - 2, 4, 4);
+    }
+  }
   minimapBase = c;
   return c;
 }

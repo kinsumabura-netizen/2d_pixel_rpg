@@ -71,9 +71,10 @@ function startSortie() {
     left: false, pattern: 'A', activeRule: -1, target: null, time: 0,
     spawnT: 0, zoneT: 0, zoneLv: 1, maxLv: 1, kills: 0, saveT: 3, hudT: 0,
     hudDirty: true, logDirty: true, ending: null,
-    gold: 0, status: newStatus(), tickT: 1, regenT: 3, pileTaken: false, roam: null, tamed: [],
+    gold: 0, status: newStatus(), tickT: 1, regenT: 3, pileTaken: false, roam: null, tamed: [], autoSold: 0,
     hits: [], lastHit: null, poisoner: null, deathReport: null,
     env: infoAt(CASTLE_X, CASTLE_Y + 30), curSpeed: st.speed, speedMul: 1,
+    bossDown: {}, // この出撃で倒したボス（城に戻ると復活する）
   };
   if (S.pile) G.items.push({ isItem: true, pile: true, x: S.pile.x, y: S.pile.y, bob: 0, _d: 0 });
   G.pet = S.pet ? spawnPet(G.player.x - 14, G.player.y) : null;
@@ -108,6 +109,7 @@ function finishSortie() {
     refillPotion();
     html = escapeHtml(r === 'scroll' ? '帰還の巻物で城に戻りました。' : '無事に城へ帰還しました。');
     if (G.gold) html += `<br>持ち帰ったお金：<span class="gold">${G.gold}ゴールド</span>`;
+    if (G.autoSold) html += `（自動売却した装備${G.autoSold}個の代金を含む）`;
     html += G.bag.length
       ? `<br>持ち帰ったアイテム：${G.bag.map(it => `<span class="t${it.tier || 0}">${escapeHtml(itemDisplayName(it))}</span>`).join('、')}`
       : '<br>持ち帰ったアイテムはありません。';
@@ -182,6 +184,97 @@ function trySpawnItem(initial) {
 
 function enemyCap() { return 16 + G.zoneLv * 1.5; }
 
+// ---------- ボス ----------
+// 奥地の祭壇に近づくとボスが現れる。倒したボスはその出撃中は現れず、城に戻ると（倒れて戻っても）復活する
+const BOSS_APPEAR = 420;
+const BOSS_LEASH = LAIR_RADIUS * TILE + 40; // 勇者が祭壇からこれより離れると追うのをやめて祭壇へ戻る
+
+function bossIndex(key) { return ENEMY_DEFS.findIndex(d => d.boss === key); }
+
+function updateBosses() {
+  const p = G.player;
+  for (const l of LAIRS) {
+    if (G.bossDown[l.key] || G.enemies.some(e => !e.dead && e.d.boss === l.key)) continue;
+    if (wdist(p.x, p.y, l.x, l.y) > BOSS_APPEAR) continue;
+    const e = makeEnemy(bossIndex(l.key), l.x, l.y);
+    e.lair = l;
+    if (e.d.special) e.spT = rand(e.d.special.every[0], e.d.special.every[1]);
+    G.enemies.push(e);
+    addLog(`${l.name}の祭壇に${e.d.name}が待ち構えている…`);
+  }
+}
+
+function heroWeaponKeyed() { return !!(S.equip.weapon && S.equip.weapon.keyed); }
+function heroArmorKeyed() { return !!(S.equip.armor && S.equip.armor.keyed); }
+
+// 特殊攻撃：charge 秒ためてから、範囲内の勇者とペットに放つ
+function updateBossSpecial(e, dt) {
+  const sp = e.d.special;
+  if (e.charge > 0) {
+    e.charge -= dt;
+    if (e.charge <= 0) fireBossSpecial(e);
+    return true;
+  }
+  if (!e.chasing) return false;
+  e.spT -= dt;
+  if (e.spT > 0) return false;
+  e.charge = sp.charge;
+  e.spT = rand(sp.every[0], sp.every[1]);
+  addText(e.x, e.y - 12 * e.d.scale - 10, `${sp.name}の構え！`, '#ff5a5a');
+  addLog(`${e.d.name}が${sp.name}の構えをとった！`);
+  return true;
+}
+
+function fireBossSpecial(e) {
+  const sp = e.d.special, p = G.player, st = G.st;
+  G.fx.push({ type: 'wave', x: e.x, y: e.y - 6, r: sp.radius, t: 0, dur: 0.6 });
+  if (wdist(e.x, e.y, p.x, p.y) <= sp.radius + PLAYER_R) {
+    let dmg;
+    if (heroArmorKeyed()) {
+      dmg = calcDmg(e.atk * sp.keyAtkMul, st.def);
+      if (st.trait.heavy) dmg *= 1 - traitVal('heavy', st.trait.heavy);
+      dmg = Math.max(1, Math.round(dmg));
+    } else {
+      dmg = sp.noKeyDmg;
+    }
+    p.hp -= dmg;
+    p.flash = 0.3;
+    addText(p.x, p.y - 16, String(dmg), '#ff5a5a');
+    recordHit(`${e.d.name}（Lv${e.lv}）の${sp.name}`, dmg, 'enemy', {
+      lv: e.lv, enemy: e.d.name, eRange: sp.radius, eSpeed: e.d.speed, special: sp.name, keyed: heroArmorKeyed(),
+    });
+  }
+  const pet = G.pet;
+  if (pet && !pet.dead && wdist(e.x, e.y, pet.x, pet.y) <= sp.radius + pet.r) {
+    pet.hp -= heroArmorKeyed() ? calcDmg(e.atk * sp.keyAtkMul, pet.st.def) : sp.noKeyDmg;
+    pet.flash = 0.3;
+    if (pet.hp <= 0) {
+      pet.hp = 0; pet.dead = true; pet.target = null;
+      G.fx.push({ type: 'puff', x: pet.x, y: pet.y - 4, t: 0, dur: 0.35 });
+      addLog(`ペットの${S.pet.name}は倒れて城に戻った`);
+      G.hudDirty = true;
+    }
+  }
+}
+
+function bossDefeated(e) {
+  G.bossDown[e.d.boss] = true;
+  addLog(`${e.d.name}を討ち倒した！（城に戻ると復活します）`);
+  addText(e.x, e.y - 30, `${e.d.name}を討伐！`, '#ffd23f');
+  const drops = [];
+  if (e.d.drop) drops.push(makeTool(e.d.drop, 1));
+  else {
+    // 魔境の王だけが落とすティア11の装備（武器か防具のどれか1つ）
+    const t11 = Math.random() < 0.5 ? makeWeapon(choice(Object.keys(WEAPON_BASES)), 11) : makeArmor(choice(Object.keys(ARMOR_BASES)), 11);
+    drops.push(t11);
+    addLog(`ティア11の装備「${t11.name}」が落ちた！`);
+  }
+  drops.forEach((item, i) => {
+    const a = i * Math.PI * 2 / drops.length;
+    G.items.push({ isItem: true, x: wrap(e.x + Math.cos(a) * 10), y: wrap(e.y + Math.sin(a) * 10), item, bob: 0, _d: 0 });
+  });
+}
+
 // ---------- 更新 ----------
 function update(dt) {
   const p = G.player;
@@ -199,6 +292,7 @@ function update(dt) {
     if (G.enemies.length < enemyCap()) trySpawnEnemy(false);
     if (G.items.filter(it => !it.pile).length < 7) trySpawnItem(false);
   }
+  updateBosses();
   updatePlayer(dt);
   if (G.ending) return;
   updatePet(dt);
@@ -281,12 +375,13 @@ function evalCond(cond) {
     const cur = {
       hp: () => p.hp / st.maxHp * 100,
       gold: () => G.gold,
-      items: () => G.bag.length,
+      items: () => bagGearCount(),
       kills: () => G.kills,
       area: () => infoAt(p.x, p.y).lv,
       pet: () => G.pet ? Math.round(wdist(p.x, p.y, G.pet.x, G.pet.y) / TILE) : Infinity,
     }[num.type]();
-    return (num.op === 'le' ? cur <= num.v : cur >= num.v) ? { target: null } : null;
+    if (!(num.op === 'le' ? cur <= num.v : cur >= num.v)) return null;
+    return { target: num.type === 'pet' ? G.pet : null };
   }
   if (cond === 'always') return { target: null };
   if (cond === 'pile_taken') return G.pileTaken ? { target: null } : null;
@@ -335,7 +430,7 @@ function doAction(act, target, dt) {
   if (act === 'move') {
     if (!target) return false;
     G.target = target;
-    moveToward(target.x, target.y, dt, target.isEnemy ? target.r + PLAYER_R + 1 : 0);
+    moveToward(target.x, target.y, dt, target.isEnemy ? target.r + PLAYER_R + 1 : target.isPet ? PET_FOLLOW : 0);
     return true;
   }
   if (act === 'attack') {
@@ -382,24 +477,32 @@ function inRoamArea(x, y) {
   return i.lv === G.roam.lv && i.biome === G.roam.biome;
 }
 
-function roamPathOk(x0, y0, x1, y1) {
-  const dx = wdelta(x0, x1), dy = wdelta(y0, y1);
-  const n = Math.max(2, Math.ceil(Math.hypot(dx, dy) / TILE));
-  for (let k = 1; k <= n; k++) if (!inRoamArea(x0 + dx * k / n, y0 + dy * k / n)) return false;
-  return true;
-}
-
+// 16方向を（開始方向をランダムにして）順に調べ、エリア内をまっすぐ3歩以上進める最初の方向へ向かう。
+// どの方向も短ければ、いちばん長く進める方向で妥協する（細い場所や境目でも立ち止まらない）
 function pickRoamGoal() {
   const p = G.player;
-  for (let k = 0; k < 24; k++) {
-    const a = rand(0, Math.PI * 2), d = rand(4, 10) * TILE;
-    const x = wrap(p.x + Math.cos(a) * d), y = wrap(p.y + Math.sin(a) * d);
-    if (roamPathOk(p.x, p.y, x, y)) return { x, y };
+  const a0 = rand(0, Math.PI * 2);
+  let best = null, bestLen = 0;
+  for (let k = 0; k < 16; k++) {
+    const a = a0 + k * Math.PI / 8, ux = Math.cos(a), uy = Math.sin(a);
+    const want = Math.floor(rand(4, 11));
+    let len = 0;
+    for (let s = 1; s <= want && inRoamArea(p.x + ux * s * TILE, p.y + uy * s * TILE); s++) len = s;
+    const goal = { x: wrap(p.x + ux * len * TILE), y: wrap(p.y + uy * len * TILE) };
+    if (len >= 3) return goal;
+    if (len > bestLen) { bestLen = len; best = goal; }
   }
-  return null;
+  return bestLen >= 2 ? best : null;
 }
 
-function nearestRoamTile() {
+// 小さな飛び地に閉じ込められた時は、少し離れた同じエリアへ（いったん外を通ってでも）移る
+function jumpRoamGoal() {
+  const t = nearestRoamTile(3);
+  if (t) t.cross = true;
+  return t;
+}
+
+function nearestRoamTile(minRing = 1) {
   const p = G.player, r = G.roam;
   const ptx = Math.floor(wrap(p.x) / TILE), pty = Math.floor(wrap(p.y) / TILE);
   let best = null, bd = Infinity;
@@ -408,7 +511,7 @@ function nearestRoamTile() {
     const d = Math.hypot(dx, dy);
     if (i.lv === r.lv && i.biome === r.biome && d < bd) { bd = d; best = { x: wrap(p.x + dx * TILE), y: wrap(p.y + dy * TILE) }; }
   };
-  for (let n = 1; n <= ROAM_SEARCH && !best; n++) {
+  for (let n = minRing; n <= ROAM_SEARCH && !best; n++) {
     for (let d = -n; d <= n; d++) { check(d, -n); check(d, n); }
     for (let d = -n + 1; d < n; d++) { check(-n, d); check(n, d); }
   }
@@ -423,7 +526,9 @@ function roam(dt) {
   }
   const r = G.roam;
   r.t -= dt;
+  const reached = r.goal && wdist(p.x, p.y, r.goal.x, r.goal.y) < 2;
   if (!inRoamArea(p.x, p.y)) {
+    if (r.goal && r.goal.cross && !reached && r.t > 0) { moveToward(r.goal.x, r.goal.y, dt, 0); return; }
     // 敵やアイテムを追ってエリアを出たときは、いちばん近いエリア内の地点まで戻る
     if (!r.back || r.t <= 0) { r.back = nearestRoamTile(); r.goal = null; r.t = 8; }
     if (r.back) { moveToward(r.back.x, r.back.y, dt, 0); return; }
@@ -431,9 +536,9 @@ function roam(dt) {
     return;
   }
   r.back = null;
-  if (r.t <= 0 || (r.goal && wdist(p.x, p.y, r.goal.x, r.goal.y) < 2)) {
-    r.goal = pickRoamGoal();
-    r.t = r.goal ? 6 : 0.5;
+  if (!r.goal || reached || r.t <= 0) {
+    r.goal = pickRoamGoal() || jumpRoamGoal();
+    r.t = 6;
   }
   if (r.goal) moveToward(r.goal.x, r.goal.y, dt, 0);
 }
@@ -486,7 +591,7 @@ function hitEnemy(e) {
     if (!(e.venomTick > 0)) e.venomTick = 1;
   }
   if (st.slow) e.slowT = SLOW_TIME;
-  if (tr.knockback) {
+  if (tr.knockback && !e.d.boss) {
     const dx = wdelta(p.x, e.x), dy = wdelta(p.y, e.y), d = Math.hypot(dx, dy) || 1;
     const kb = traitVal('knockback', tr.knockback);
     e.x = wrap(e.x + dx / d * kb);
@@ -495,6 +600,11 @@ function hitEnemy(e) {
 }
 
 function damageEnemy(e, dmg, crit, color) {
+  // 武器にキーアイテムを合成していないと、魔境の王へのダメージは keyRes 分の1（下限1）
+  if (e.d.keyRes && !heroWeaponKeyed()) {
+    dmg = Math.max(1, Math.floor(dmg / e.d.keyRes));
+    if (!e.warned) { e.warned = true; addLog(`${e.d.name}には攻撃がほとんど効かない…（武器に${TOOL_DEFS.keyW.name}の合成が必要）`); }
+  }
   e.hp -= dmg;
   e.flash = 0.12;
   e.chasing = true;
@@ -502,15 +612,17 @@ function damageEnemy(e, dmg, crit, color) {
   if (e.hp <= 0 && !e.dead) {
     e.dead = true;
     G.kills++;
-    const gold = Math.max(1, Math.round(3 * Math.pow(1.45, e.lv - 1) * rand(0.8, 1.2)));
+    markDefeated(e.idx);
+    const gold = Math.max(1, Math.round(3 * Math.pow(1.45, e.lv - 1) * rand(0.8, 1.2) * (e.d.boss ? 40 : 1)));
     G.gold += gold;
     addText(e.x, e.y - 4, `+${gold}ゴールド`, '#ffd23f');
     G.fx.push({ type: 'puff', x: e.x, y: e.y - 4, t: 0, dur: 0.35 });
     addLog(`${e.d.name}（Lv${e.lv}）を倒した（+${gold}ゴールド）`);
-    if (Math.random() < 0.15 + e.lv * 0.01) {
+    if (e.d.boss) bossDefeated(e);
+    else if (Math.random() < 0.15 + e.lv * 0.01) {
       G.items.push({ isItem: true, x: e.x, y: e.y, item: randomItem(e.lv, infoAt(e.x, e.y).env), bob: 0, _d: 0 });
     }
-    if (e.whipped && canTame() && Math.random() < traitVal('tame', e.whipped)) tameEnemy(e);
+    if (e.whipped && canTame() && tameAllowed(e.idx) && Math.random() < traitVal('tame', e.whipped)) tameEnemy(e);
   }
 }
 
@@ -565,11 +677,11 @@ function updatePet(dt) {
   pet.cd -= dt;
   pet.flash = Math.max(0, pet.flash - dt);
   pet.lunge = Math.max(0, pet.lunge - dt);
-  let dp = wdist(pet.x, pet.y, p.x, p.y);
-  if (dp > 400) {
-    pet.x = wrap(p.x - p.face * PET_FOLLOW); pet.y = p.y; pet.target = null;
-    dp = PET_FOLLOW;
+  if (ps.heal) {
+    const hero = { x: p.x, y: p.y, get hp() { return p.hp; }, set hp(v) { p.hp = v; }, maxHp: G.st.maxHp };
+    castHeal(pet, ps.heal, healAmount(ps.atk, ps.heal), [hero, pet], dt);
   }
+  const dp = wdist(pet.x, pet.y, p.x, p.y);
   let tgt = pet.target;
   if (tgt && (tgt.dead || dp > PET_LEASH || wdist(tgt.x, tgt.y, p.x, p.y) > PET_ASSIST + 30)) tgt = null;
   if (!tgt && dp <= PET_LEASH) {
@@ -591,7 +703,7 @@ function updatePet(dt) {
     }
     return;
   }
-  movePet(p.x, p.y, Math.max(ps.speed, G.st.speed * 1.15) * (dp > 50 ? 1.3 : 1), PET_FOLLOW, dt);
+  movePet(p.x, p.y, ps.speed, PET_FOLLOW, dt);
   pet.regenT -= dt;
   if (pet.regenT <= 0) {
     pet.regenT = 1;
@@ -611,7 +723,7 @@ function petAttack(e) {
   pet.st = petStats(S.pet);
   pet.maxHp = pet.st.maxHp;
   pet.hp += pet.maxHp - before;
-  addText(pet.x, pet.y - 22, `攻撃+${round1(gain.atk)}`, '#9affb0');
+  addText(pet.x, pet.y - 22, `攻撃+${round1(gain.atk)} 移動+${petSpeedPct(gain.spd)}%`, '#9affb0');
   G.hudDirty = true;
 }
 
@@ -785,6 +897,9 @@ function recordHit(label, amount, kind, extra) {
   G.lastHit = h;
 }
 
+// 条件「拾った装備」で数えるのは武器・防具だけ
+function bagGearCount() { return G.bag.filter(it => it.kind !== 'tool').length; }
+
 function pickup(it) {
   it.taken = true;
   if (it.pile) {
@@ -794,6 +909,12 @@ function pickup(it) {
     G.pileTaken = true;
     addLog(`遺失物を回収した（${items.length}個）`);
     addText(it.x, it.y - 12, '遺失物を回収！', '#ffd23f');
+  } else if (autoSells(it.item)) {
+    const price = sellPrice(it.item);
+    G.gold += price;
+    G.autoSold++;
+    addLog(`${itemDisplayName(it.item)}を拾って自動売却した（+${price}ゴールド）`);
+    addText(it.x, it.y - 12, `売却 +${price}ゴールド`, '#ffd23f');
   } else {
     G.bag.push(it.item);
     addLog(`${itemDisplayName(it.item)}を拾った`);
@@ -801,6 +922,27 @@ function pickup(it) {
   }
   G.fx.push({ type: 'sparkle', x: it.x, y: it.y - 4, t: 0, dur: 0.5 });
   G.hudDirty = true;
+}
+
+// 回復役：範囲内で最もHPの割合が低い相手を回復する。回復できる相手がいなければ少し後に探し直す
+function castHeal(src, heal, amount, cands, dt) {
+  src.healT = (src.healT === undefined ? heal.interval : src.healT) - dt;
+  if (src.healT > 0) return;
+  let best = null, br = 1;
+  for (const c of cands) {
+    if (c.hp >= c.maxHp || wdist(src.x, src.y, c.x, c.y) > heal.range) continue;
+    const r = c.hp / c.maxHp;
+    if (r < br) { br = r; best = c; }
+  }
+  if (!best) { src.healT = 0.5; return; }
+  src.healT = heal.interval;
+  best.hp = Math.min(best.maxHp, best.hp + amount);
+  G.fx.push({ type: 'heal', x: best.x, y: best.y, t: 0, dur: 0.6 });
+  addText(best.x, best.y - 18, `+${amount}`, '#6dff8a');
+}
+
+function enemyHeal(e, dt) {
+  castHeal(e, e.d.heal, healAmount(e.atk, e.d.heal), G.enemies.filter(o => !o.dead), dt);
 }
 
 function updateEnemies(dt) {
@@ -823,6 +965,8 @@ function updateEnemies(dt) {
       }
     }
     if (e.slowT > 0) e.slowT -= dt;
+    if (e.d.heal) enemyHeal(e, dt);
+    if (e.d.regen) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * e.d.regen * dt);
     // 勇者とペットのうち近い方を狙う
     let tx = p.x, ty = p.y, tr = PLAYER_R, atPet = false;
     if (pet && wdist(e.x, e.y, pet.x, pet.y) < wdist(e.x, e.y, p.x, p.y)) { tx = pet.x; ty = pet.y; tr = pet.r; atPet = true; }
@@ -830,6 +974,9 @@ function updateEnemies(dt) {
     if (playerSafe) e.chasing = false;
     else if (d < e.d.sight) e.chasing = true;
     else if (d > e.d.sight * 1.8) e.chasing = false;
+    // ボスは奥地から出ない。勇者が離れたら祭壇へ戻り、戻っている間に傷を癒す
+    if (e.lair && wdist(p.x, p.y, e.lair.x, e.lair.y) > BOSS_LEASH) e.chasing = false;
+    if (e.d.special && updateBossSpecial(e, dt)) continue;
 
     let mx = 0, my = 0, sp = e.d.speed * (e.slowT > 0 ? 0.6 : 1);
     if (e.chasing) {
@@ -842,6 +989,10 @@ function updateEnemies(dt) {
       } else {
         mx = dx / d; my = dy / d;
       }
+    } else if (e.lair) {
+      const hx = wdelta(e.x, e.lair.x), hy = wdelta(e.y, e.lair.y), hd = Math.hypot(hx, hy);
+      if (hd > 4) { mx = hx / hd; my = hy / hd; e.face = hx >= 0 ? 1 : -1; }
+      e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.05 * dt);
     } else {
       e.wt -= dt;
       if (e.wt <= 0) {
@@ -928,7 +1079,7 @@ function render() {
   if (tg && !tg.dead && !tg.taken) {
     const [tx, ty] = scr(tg.x, tg.y);
     ctx.setLineDash([3, 3]);
-    ctx.strokeStyle = tg.isEnemy ? 'rgba(255,90,90,0.7)' : 'rgba(255,230,90,0.7)';
+    ctx.strokeStyle = tg.isEnemy ? 'rgba(255,90,90,0.7)' : tg.isPet ? 'rgba(154,255,176,0.7)' : 'rgba(255,230,90,0.7)';
     ctx.beginPath(); ctx.moveTo(px, py - 4); ctx.lineTo(tx, ty - 4); ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -1023,9 +1174,18 @@ function drawEnemy(ctx, e, sx, sy) {
   let bob = Math.sin(e.anim * 6) > 0 ? -1 : 0;
   if (e.d.tpl === 'bat') bob = Math.round(Math.sin(e.anim * 10) * 2) - 5;
   const lx = e.lunge > 0 ? e.face * 3 : 0;
+  if (e.charge > 0) {
+    // 特殊攻撃のため：届く範囲を示し、内側の円が外へ広がり切ると発動する
+    const sp = e.d.special, k = 1 - e.charge / sp.charge;
+    ctx.fillStyle = `rgba(255,40,40,${0.10 + 0.12 * k})`;
+    ctx.beginPath(); ctx.arc(sx, sy - 6, sp.radius, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,60,60,0.9)';
+    ctx.beginPath(); ctx.arc(sx, sy - 6, sp.radius, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(sx, sy - 6, Math.max(1, sp.radius * k), 0, Math.PI * 2); ctx.stroke();
+  }
   drawShadow(ctx, sx, sy, Math.max(6, w * 0.6));
   ctx.drawImage(fr, Math.round(sx - w / 2 + lx), sy - h + bob, w, h);
-  if (e.hp < e.maxHp) {
+  if (e.hp < e.maxHp || e.d.boss) {
     const bw = Math.max(12, w);
     const bx = Math.round(sx - bw / 2), by = sy - h - 4;
     ctx.fillStyle = OUTLINE; ctx.fillRect(bx - 1, by - 1, bw + 2, 3);
@@ -1118,6 +1278,13 @@ function drawFx(ctx, f, scr) {
       }
       break;
     }
+    case 'wave': {
+      ctx.strokeStyle = `rgba(180,60,255,${1 - k})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(sx, sy, f.r * (0.3 + 0.7 * k), 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 1;
+      break;
+    }
     case 'revive': {
       ctx.strokeStyle = `rgba(255,220,80,${1 - k})`;
       ctx.lineWidth = 2;
@@ -1162,11 +1329,12 @@ function renderOverlayText(scr, visible) {
   for (const e of G.enemies) {
     if (e._sx === undefined || !visible(e._sx, e._sy, 0)) continue;
     const h = Math.round(12 * e.d.scale);
-    const y = (e._sy - h - (e.hp < e.maxHp ? 8 : 4)) * SCALE;
+    const y = (e._sy - h - (e.hp < e.maxHp || e.d.boss ? 8 : 4)) * SCALE;
+    const label = e.d.boss ? `★${e.d.name}` : `Lv${e.lv}`;
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.75)';
-    ctx.strokeText(`Lv${e.lv}`, e._sx * SCALE, y);
-    ctx.fillStyle = e.d.effect ? EFFECT_COLORS[e.d.effect] : e.chasing ? '#ff9a9a' : '#e8e8e8';
-    ctx.fillText(`Lv${e.lv}`, e._sx * SCALE, y);
+    ctx.strokeText(label, e._sx * SCALE, y);
+    ctx.fillStyle = e.d.boss ? '#ffd23f' : e.d.effect ? EFFECT_COLORS[e.d.effect] : e.chasing ? '#ff9a9a' : '#e8e8e8';
+    ctx.fillText(label, e._sx * SCALE, y);
   }
   const pet = G.pet;
   if (pet && !pet.dead && pet._sx !== undefined) {
@@ -1250,10 +1418,10 @@ function updateHud() {
   $('#hud-info').innerHTML =
     `<div>エリア <b>Lv${G.zoneLv}</b> ${BIOMES[env.biome].name} ${envText}</div>` +
     `<div>城から ${steps > 2 ? dirName(dx, dy) + 'へ ' : ''}${steps}歩</div>` +
-    `<div>撃破 ${G.kills} ／ 拾った物 ${G.bag.length} ／ <span class="gold">${G.gold}ゴールド</span></div>` +
-    (G.pet ? `<div class="pet-line">♥${escapeHtml(S.pet.name)} ${G.pet.dead
-      ? '<span class="muted">（倒れて城に戻った）</span>'
-      : `HP ${Math.max(0, Math.ceil(G.pet.hp))} / ${G.pet.maxHp}`}</div>` : '');
+    `<div>撃破 ${G.kills} ／ 拾った装備 ${bagGearCount()} ／ <span class="gold">${G.gold}ゴールド</span></div>`;
+  $('#hud-pet').innerHTML = G.pet ? `<div class="pet-line">♥${escapeHtml(S.pet.name)} ${G.pet.dead
+    ? '<span class="muted">（倒れて城に戻った）</span>'
+    : `HP ${Math.max(0, Math.ceil(G.pet.hp))} / ${G.pet.maxHp}`}</div>` : '';
 
   const s = G.status;
   const chips = Object.keys(STATUS_DEFS)

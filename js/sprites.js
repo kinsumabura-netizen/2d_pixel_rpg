@@ -167,6 +167,20 @@ const ENEMY_TPL = {
     'kqqqqqqqqqqk',
     'kkkkkkkkkkkk',
   ],
+  fairy: [
+    '....kkkk....',
+    '...kqqqqk...',
+    'kk.kqqqqk.kk',
+    'kwkkpeepkkwk',
+    'kwwkrpprkwwk',
+    'kwwwkddkwwwk',
+    '.kwkddddkwk.',
+    '..kkddddkk..',
+    '.kwkddddkwk.',
+    '.kwwkddkwwk.',
+    '..kk.kk.kk..',
+    '............',
+  ],
   demon: [
     '..k......k..',
     '..kk.kk.kk..',
@@ -220,6 +234,7 @@ const ICON_TPL = {
   potion: ['...kkkk...', '...kwwk...', '....kk....', '...kssk...', '..ksccsk..', '.ksccccsk.', '.kcccccck.', '.kcccccck.', '..kcccck..', '...kkkk...'],
   scroll: ['..........', '.kkkkkkkk.', 'kwwwwwwwwk', '.kppppppk.', '.kpkkkkpk.', '.kppppppk.', '.kpkkkppk.', '.kppppppk.', 'kwwwwwwwwk', '.kkkkkkkk.'],
   feather: ['........kk', '.......kfk', '......kffk', '.....kfyk.', '....kffk..', '...kfyk...', '..kffk....', '..kfk.....', '.kwk......', 'kk........'],
+  gem: ['....kk....', '...kwck...', '..kwccck..', '.kwccccck.', 'kcccccccdk', 'kccccccddk', '.kcccccdk.', '..kcccdk..', '...kcdk...', '....kk....'],
   bag: ['...kkkk...', '....kk....', '...kbbk...', '..kbbbbk..', '.kbbbbbbk.', 'kbbbyybbbk', 'kbbbyybbbk', 'kbbbbbbbbk', '.kbbbbbbk.', '..kkkkkk..'],
 };
 
@@ -249,7 +264,8 @@ function iconCanvas(it) {
     else { pal.c = b.color; pal.d = b.dark; pal.w = b.trim || TIER_COLORS[it.tier - 1]; }
   } else {
     const d = TOOL_DEFS[it.base];
-    if (it.base === 'scroll') { tpl = ICON_TPL.scroll; pal.p = '#f3e6c4'; pal.w = '#b07a45'; }
+    if (d.use === 'key') { tpl = ICON_TPL.gem; pal.c = d.color; pal.d = TIER_DARK[8]; pal.w = d.glow; }
+    else if (it.base === 'scroll') { tpl = ICON_TPL.scroll; pal.p = '#f3e6c4'; pal.w = '#b07a45'; }
     else if (it.base === 'feather') { tpl = ICON_TPL.feather; pal.f = '#ff7a2f'; pal.y = '#ffd23f'; pal.w = '#ffe9c2'; }
     else { tpl = ICON_TPL.potion; pal.c = d.color; pal.s = '#dfefff'; pal.w = '#b07a45'; }
   }

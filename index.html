@@ -30,7 +30,7 @@
     <main class="castle-main">
       <section class="panel" id="rules-panel">
         <h2>行動タスク <small>上ほど優先 ・ <span id="rule-count"></span></small></h2>
-        <p class="hint">上から順に条件を確認し、条件を満たして実行できる最初の行動を取ります。ターゲットは条件に当てはまる中で最も近い敵／アイテムです。</p>
+        <p class="hint">上から順に条件を確認し、条件を満たして実行できる最初の行動を取ります。ターゲットは条件に当てはまる中で最も近い敵／アイテムです（「ペットとの距離」ではペットがターゲットになります）。</p>
         <div id="pattern-tabs" class="tabs"></div>
         <p id="pattern-hint" class="hint"></p>
         <div id="return-warn" class="hidden"></div>
@@ -79,6 +79,10 @@
           </div>
           <div id="storage"></div>
         </section>
+        <section class="panel" id="filter-panel">
+          <h2>フィルタ <small>拾う装備・仲間にするペット</small></h2>
+          <div id="filter"></div>
+        </section>
         <section class="panel hidden" id="ranch-panel">
           <h2>牧舎 <small id="ranch-count"></small></h2>
           <div id="ranch"></div>
@@ -99,9 +103,10 @@
     <div id="hud">
       <div id="hud-status" class="hud-box">
         <div class="hp-bar"><div id="hp-fill"></div><span id="hp-text"></span></div>
-        <div id="hud-info"></div>
         <div id="hud-effects"></div>
+        <div id="hud-info"></div>
         <div id="hud-tools"></div>
+        <div id="hud-pet"></div>
       </div>
       <div id="hud-map" class="hud-box">
         <canvas id="minimap" width="256" height="256"></canvas>

@@ -89,7 +89,7 @@ function init() {
 
 // 城の中のパネルを見出しのクリックで折りたたむ。開閉状態はセーブとは別に保存する
 const FOLD_KEY = 'dotquest_fold_v1';
-const FOLDABLE_PANELS = ['rules-panel', 'equip-panel', 'synth-panel', 'inv-panel', 'storage-panel', 'ranch-panel'];
+const FOLDABLE_PANELS = ['rules-panel', 'equip-panel', 'synth-panel', 'inv-panel', 'storage-panel', 'filter-panel', 'ranch-panel'];
 
 function setupFoldablePanels() {
   let folded = [];

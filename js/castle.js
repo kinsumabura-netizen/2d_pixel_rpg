@@ -3,7 +3,7 @@
 let invFilter = 'all';
 let storageFilter = 'all';
 let synthBaseUid = null;
-let synthMatUid = null;
+const synthMatSel = new Set(); // 素材に選んだ装備の uid
 
 function showCastle() {
   $('#field').classList.add('hidden');
@@ -18,6 +18,7 @@ function renderCastle() {
   renderEquip();
   renderSynth();
   renderInventory();
+  renderFilter();
   showRanchIntro();
 }
 
@@ -98,7 +99,7 @@ function plainSelect(entries, val, onChange) {
 // 条件・行動のキー（hp_le_50 / dir_4 など）を、種類＋詳細の選択欄に分けて編集する
 const COND_TYPES = [
   ['hp', 'HP'], ['inrange', '攻撃範囲内に'], ['see', '視界内に'],
-  ['gold', '稼いだゴールド'], ['items', '拾ったアイテム'], ['kills', '倒した敵'], ['area', '今いるエリア'], ['pet', 'ペットとの距離'],
+  ['gold', '稼いだゴールド'], ['items', '拾った装備'], ['kills', '倒した敵'], ['area', '今いるエリア'], ['pet', 'ペットとの距離'],
   ['pile_taken', '遺失物を拾った'], ['always', '無条件'],
 ];
 const TARGET_KINDS = [['enemy', '敵'], ['item', 'アイテム'], ['any', '敵かアイテム']];
@@ -332,8 +333,12 @@ function growHtml(it) {
     marks.map(m => `<span class="${m.good ? 'up' : 'down'}">${m.label}${m.mark}</span>`).join(' ')}</div>`;
 }
 
+function keyedHtml(it) {
+  return it.keyed ? `<div class="keyed">${escapeHtml(KEYED_DESC[it.kind])}</div>` : '';
+}
+
 function itemBodyHtml(it) {
-  return `<div class="name">${itemNameHtml(it)}</div><div class="sub">${escapeHtml(itemStatText(it))}</div>${traitHtml(it)}${growHtml(it)}${egoHtml(it)}`;
+  return `<div class="name">${itemNameHtml(it)}</div><div class="sub">${escapeHtml(itemStatText(it))}</div>${keyedHtml(it)}${traitHtml(it)}${growHtml(it)}${egoHtml(it)}`;
 }
 
 function lockBtn(it) {
@@ -350,6 +355,7 @@ function commitItems() {
   renderSynth();
   renderInventory();
   renderRules();
+  renderFilter();
 }
 
 // ---------- 装備 ----------
@@ -376,7 +382,7 @@ function slotRow(label, item, emptyText, onRemove) {
 function renderEquip() {
   const st = computeStats(S.equip);
   $('#hero-img').src = spriteUrl(playerSprites(armorColorOf(S.equip.armor)).r[0]);
-  const spdPct = Math.round(st.speed / BASE_SPEED * 100);
+  const spdPct = Math.round(st.speed / BASE_SPEED * 10000) / 100;
   $('#stats').innerHTML = [
     ['最大HP', st.maxHp], ['防御力', round1(st.def)], ['移動速度', spdPct + '%'],
     ['攻撃力', round1(st.atk)], ['攻撃範囲', round1(st.range)], ['攻撃速度', st.aspd + '回/秒'], ['視界', st.view],
@@ -424,13 +430,22 @@ function petCard(pet, label, note) {
   body.innerHTML = `<div class="name pet-line">${escapeHtml(pet.name)} <small class="muted">（トドメ ${pet.kills}体）</small></div>` +
     `<div class="sub">${escapeHtml(petStatText(pet))}</div>` + (note ? `<div class="sub muted">${escapeHtml(note)}</div>` : '');
   row.appendChild(body);
-  const btns = el('div', 'inv-btns');
+  const btns = el('div', 'inv-btns wrap');
   row.appendChild(btns);
   return { row, btns };
 }
 
+function petLockBtn(pet) {
+  const b = el('button', 'sub-btn lock-btn' + (pet.locked ? ' on' : ''), pet.locked ? 'ロック中' : 'ロック');
+  b.title = 'ロックすると逃がせなくなります';
+  b.onclick = () => { pet.locked = !pet.locked; commitItems(); };
+  return b;
+}
+
 function releaseBtn(pet, onRelease) {
   const b = el('button', 'sub-btn danger', '逃がす');
+  b.disabled = !!pet.locked;
+  if (pet.locked) b.title = 'ロック中のため逃がせません';
   b.onclick = () => gameConfirm(`ペットの${pet.name}を逃がしますか？ 元には戻せません。`, () => {
     onRelease();
     commitItems();
@@ -456,6 +471,7 @@ function renderPet() {
     b.onclick = () => { S.ranch.pets.push(pet); S.pet = null; commitItems(); };
     btns.appendChild(b);
   }
+  btns.appendChild(petLockBtn(pet));
   btns.appendChild(releaseBtn(pet, () => { S.pet = null; }));
   box.appendChild(row);
 }
@@ -495,6 +511,7 @@ function renderRanch() {
       commitItems();
     };
     btns.appendChild(take);
+    btns.appendChild(petLockBtn(pet));
     btns.appendChild(releaseBtn(pet, () => { r.pets.splice(r.pets.indexOf(pet), 1); }));
     box.appendChild(row);
   });
@@ -511,6 +528,43 @@ function renderRanch() {
   }, { okLabel: '増やす' });
   row.appendChild(add);
   box.appendChild(row);
+}
+
+// ---------- フィルタ ----------
+function renderFilter() {
+  const box = $('#filter'), f = S.filter;
+  box.innerHTML = '';
+  const tiers = [['0', 'しない']];
+  for (let t = 2; t <= 10; t++) tiers.push([String(t), `ティア${t}未満を売却`]);
+  const row = el('div', 'filter-row');
+  row.append(el('span', '', '装備の自動売却：'),
+    plainSelect(tiers, String(f.minTier), v => { f.minTier = +v; saveGame(); }));
+  box.appendChild(row);
+  box.appendChild(el('p', 'hint', '指定したティア未満の武器・防具は、拾った時にその場で売却してお金に換えます（お金は帰還すると持ち帰れます）。売却した装備は条件「拾った装備」に数えません。遺失物は売却しません。道具は「拾った装備」に数えません。'));
+
+  if (!knowsTaming()) return;
+  box.appendChild(el('h3', '', '仲間にするペット'));
+  const known = ENEMY_DEFS.map((d, i) => i).filter(i => S.defeated[i] && !ENEMY_DEFS[i].boss).sort((a, b) => ENEMY_DEFS[a].lv - ENEMY_DEFS[b].lv || a - b);
+  if (!known.length) {
+    box.appendChild(el('p', 'hint', 'まだ倒した敵がいません。倒したことのある敵がここに表示されます。'));
+    return;
+  }
+  box.appendChild(el('p', 'hint', 'チェックを外した敵は、ムチで倒しても仲間になりません。まだ倒したことのない敵は表示されません。'));
+  const list = el('div', 'filter-pets');
+  for (const i of known) {
+    const label = el('label', 'filter-pet');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = tameAllowed(i);
+    cb.onchange = () => {
+      f.noTame = f.noTame.filter(x => x !== i);
+      if (!cb.checked) f.noTame.push(i);
+      saveGame();
+    };
+    label.append(cb, el('span', '', `${ENEMY_DEFS[i].name}（Lv${ENEMY_DEFS[i].lv}）`));
+    list.appendChild(label);
+  }
+  box.appendChild(list);
 }
 
 // 初めてペットを仲間にして城へ戻った時に1回だけ表示する
@@ -540,8 +594,17 @@ function synthBaseCandidates() {
   return list;
 }
 
-function synthPreviewHtml(base, mat) {
-  const r = synthResult(base, mat);
+// 素材を上から順に1つずつ合成した結果と、合計の費用（合成するたびに費用が上がる）
+function synthChain(base, mats) {
+  let r = base, cost = 0;
+  for (const mat of mats) {
+    cost += synthCost(r);
+    r = synthResult(r, mat);
+  }
+  return { r, cost };
+}
+
+function synthPreviewHtml(base, r) {
   const row = (label, a, b, suffix = '', digits = 1) => {
     const k = Math.pow(10, digits), rd = v => Math.round(v * k) / k;
     const diff = rd(b - a);
@@ -550,7 +613,7 @@ function synthPreviewHtml(base, mat) {
   if (base.kind === 'weapon') {
     return row('攻撃', base.atk, r.atk) + row('範囲', base.range, r.range, '', 2) + row('速度', base.speed, r.speed, '回/秒', 2);
   }
-  return row('HP+', base.hp, r.hp) + row('防御', base.def, r.def) + row('移動', (base.spd - 1) * 100, (r.spd - 1) * 100, '%');
+  return row('HP+', base.hp, r.hp) + row('防御', base.def, r.def) + row('移動', (base.spd - 1) * 100, (r.spd - 1) * 100, '%', 2);
 }
 
 function renderSynth() {
@@ -566,59 +629,105 @@ function renderSynth() {
   for (const c of cands) {
     bs.appendChild(makeOption(String(c.it.uid), `${c.equipped ? '[装備中] ' : ''}${itemDisplayName(c.it)}`, String(synthBaseUid)));
   }
-  bs.onchange = () => { synthBaseUid = bs.value ? +bs.value : null; synthMatUid = null; renderSynth(); };
-
-  const ms = el('select', 'synth-sel');
-  ms.appendChild(makeOption('', '― 素材を選ぶ ―', ''));
-  let mat = null;
-  let matCount = 0;
-  if (base) {
-    for (const it of S.inv) {
-      if (it.kind !== base.kind || it === base) continue;
-      matCount++;
-      const o = makeOption(String(it.uid), `${itemDisplayName(it)}${it.locked ? '（ロック中）' : ''}`, String(synthMatUid));
-      if (it.locked) o.disabled = true;
-      ms.appendChild(o);
-      if (it.uid === synthMatUid && !it.locked) mat = it;
-    }
-  } else {
-    ms.disabled = true;
-  }
-  if (!mat) synthMatUid = null;
-  ms.onchange = () => { synthMatUid = ms.value ? +ms.value : null; renderSynth(); };
+  bs.onchange = () => { synthBaseUid = bs.value ? +bs.value : null; synthMatSel.clear(); renderSynth(); };
 
   box.appendChild(el('label', 'synth-label', '合成元'));
   box.appendChild(bs);
-  box.appendChild(el('label', 'synth-label', '素材（なくなります）'));
-  box.appendChild(ms);
+
+  const cands2 = base ? S.inv.filter(it => it.kind === base.kind && it !== base) : [];
+  const usable = cands2.filter(it => !it.locked);
+  for (const uid of [...synthMatSel]) if (!usable.some(it => it.uid === uid)) synthMatSel.delete(uid);
+  const mats = usable.filter(it => synthMatSel.has(it.uid));
+  if (base && cands2.length) {
+    const head = el('div', 'synth-mat-head');
+    head.appendChild(el('label', 'synth-label', `素材（なくなります） ${mats.length}個選択中`));
+    const all = el('button', 'sub-btn', 'すべて選択');
+    all.title = 'ロック中の装備は選択されません';
+    all.disabled = mats.length === usable.length;
+    all.onclick = () => { for (const it of usable) synthMatSel.add(it.uid); renderSynth(); };
+    const none = el('button', 'sub-btn', '選択解除');
+    none.disabled = !mats.length;
+    none.onclick = () => { synthMatSel.clear(); renderSynth(); };
+    head.append(all, none);
+    box.appendChild(head);
+    const list = el('div', 'synth-mats');
+    for (const it of cands2) {
+      const row = el('label', 'synth-mat' + (it.locked ? ' locked' : ''));
+      const cb = el('input');
+      cb.type = 'checkbox';
+      cb.checked = synthMatSel.has(it.uid);
+      cb.disabled = !!it.locked;
+      cb.onchange = () => { if (cb.checked) synthMatSel.add(it.uid); else synthMatSel.delete(it.uid); renderSynth(); };
+      const stat = it.kind === 'weapon' ? `攻撃${round1(it.atk)}` : `HP+${round1(it.hp)} 防御${round1(it.def)}`;
+      row.append(cb, el('span', `t${it.tier}`, itemDisplayName(it)), el('span', 'muted', it.locked ? 'ロック中' : stat));
+      list.appendChild(row);
+    }
+    box.appendChild(list);
+  }
+
+  if (base) box.appendChild(keySynthBox(base));
 
   const prev = el('div', 'synth-preview');
-  if (base && mat) {
-    const cost = synthCost(base);
-    prev.innerHTML = `<div class="muted">${escapeHtml(itemDisplayName(base))} → ${escapeHtml(base.name)}+${(base.synth || 0) + 1}</div>` +
-      synthPreviewHtml(base, mat) +
-      (itemEgos(mat).length ? '<div class="muted">※素材の特殊能力は引き継がれません</div>' : '');
-    const b = el('button', 'primary synth-btn', `合成する（${cost}ゴールド）`);
+  if (base && mats.length) {
+    const { r, cost } = synthChain(base, mats);
+    prev.innerHTML = `<div class="muted">${escapeHtml(itemDisplayName(base))} → ${escapeHtml(base.name)}+${r.synth}</div>` +
+      synthPreviewHtml(base, r) +
+      (mats.some(m => itemEgos(m).length) ? '<div class="muted">※素材の特殊能力は引き継がれません</div>' : '');
+    const b = el('button', 'primary synth-btn', mats.length > 1 ? `${mats.length}個まとめて合成する（${cost}ゴールド）` : `合成する（${cost}ゴールド）`);
     b.disabled = S.gold < cost;
     if (S.gold < cost) b.title = 'お金が足りません';
-    b.onclick = () => doSynth(base, mat, cost);
+    b.onclick = () => doSynth(base, mats, cost);
     prev.appendChild(b);
-  } else if (base && !matCount) {
+  } else if (base && cands2.length) {
+    prev.innerHTML = '<div class="muted">素材にする装備にチェックを入れてください。複数選ぶとまとめて合成します。</div>';
+  } else if (base) {
     prev.innerHTML = '<div class="muted">素材にできる同じ種類の装備が所持品にありません。</div>';
   } else {
-    prev.innerHTML = `<div class="muted">攻撃・HP・防御は素材の10%が加算されます。攻撃速度は合成元の基本値の2%ずつ伸びます。射程は弓・杖などの射程が長い武器がよく伸びます（他の武器も、ティア5以上の弓・杖を素材にした時だけわずかに伸びます）。移動速度はどの防具も伸びますが、合成で上がるのは元の値から+${SYNTH_SPD_CAP * 100}%までで、上限に近いほど伸びが小さくなります。合成元のティアが高いほど伸びが大きくなります（ティア1で等倍、ティア10で1.9倍）。装備の種類ごとに伸びやすい能力（◎○）と伸びにくい能力（△✕）があり、各装備の「合成：」欄に表示されます。武器は武器、防具は防具どうしのみ合成できます。</div>`;
+    prev.innerHTML = `<div class="muted">攻撃・HP・防御は素材の10%が加算されます。攻撃速度は合成元の基本値の2%ずつ伸びます。射程は弓・杖などの射程が長い武器がよく伸びます（他の武器も、ティア5以上の弓・杖を素材にした時だけわずかに伸びます）。移動速度はどの防具も伸びますが、合成で上げた分が増えるほど伸びが小さくなります。合成元のティアが高いほど伸びが大きくなります（ティア1で等倍、ティア10で1.9倍）。装備の種類ごとに伸びやすい能力（◎○）と伸びにくい能力（△✕）があり、各装備の「合成：」欄に表示されます。武器は武器、防具は防具どうしのみ合成できます。</div>`;
   }
   box.appendChild(prev);
 }
 
-function doSynth(base, mat, cost) {
-  if (S.gold < cost || mat.locked) return;
-  const r = synthResult(base, mat);
-  Object.assign(base, r);
-  S.gold -= cost;
-  S.inv.splice(S.inv.indexOf(mat), 1);
-  synthMatUid = null;
-  commitItems();
+// キーアイテムの合成：合成元に印（破魔／守護）を付ける。能力値と合成回数は変わらない
+function keySynthBox(base) {
+  const box = el('div', 'key-synth');
+  const def = TOOL_DEFS[keyFor(base.kind)];
+  if (base.keyed) {
+    box.innerHTML = `<div class="keyed">${escapeHtml(def.name)}を合成済み（${escapeHtml(KEYED_DESC[base.kind])}）</div>`;
+    return box;
+  }
+  const key = S.inv.find(it => it.base === keyFor(base.kind));
+  if (!key) return box;
+  box.innerHTML = `<div class="keyed">キーアイテム：${escapeHtml(def.name)}×${key.count}を持っています</div>` +
+    `<div class="muted">合成すると${escapeHtml(KEYED_DESC[base.kind])}ようになります。能力値は変わりません。この装備は合成後に自動でロックされます（素材にすると効果は失われます）。</div>`;
+  const b = el('button', 'primary synth-btn', `${def.name}を合成する（${KEY_SYNTH_COST}ゴールド）`);
+  b.disabled = S.gold < KEY_SYNTH_COST || key.locked;
+  if (S.gold < KEY_SYNTH_COST) b.title = 'お金が足りません';
+  else if (key.locked) b.title = 'キーアイテムがロック中です';
+  b.onclick = () => gameConfirm(`${def.name}を1個使い、${KEY_SYNTH_COST}ゴールドで${itemDisplayName(base)}に合成しますか？`, () => {
+    if (S.gold < KEY_SYNTH_COST || key.locked || S.inv.indexOf(key) < 0) return;
+    takeFromList(S.inv, key, 1);
+    S.gold -= KEY_SYNTH_COST;
+    base.keyed = true;
+    base.locked = true;
+    commitItems();
+  }, { okLabel: '合成する' });
+  box.appendChild(b);
+  return box;
+}
+
+function doSynth(base, mats, cost) {
+  if (S.gold < cost || mats.some(m => m.locked)) return;
+  const run = () => {
+    Object.assign(base, synthChain(base, mats).r);
+    S.gold -= cost;
+    for (const m of mats) S.inv.splice(S.inv.indexOf(m), 1);
+    synthMatSel.clear();
+    commitItems();
+  };
+  if (mats.length > 1) {
+    gameConfirm(`${mats.length}個の装備を素材にして、合計${cost}ゴールドで${itemDisplayName(base)}をまとめて合成しますか？`, run, { okLabel: '合成する' });
+  } else run();
 }
 
 // ---------- 所持品 ----------
@@ -626,8 +735,8 @@ const KIND_ORDER = { weapon: 0, armor: 1, tool: 2 };
 
 function diffHtml(it) {
   const parts = [];
-  const add = (label, v) => {
-    const n = round1(v);
+  const add = (label, v, digits = 1) => {
+    const k = Math.pow(10, digits), n = Math.round(v * k) / k;
     if (!n) return;
     parts.push(`<span class="${n > 0 ? 'up' : 'down'}">${label}${n > 0 ? '+' : ''}${n}</span>`);
   };
@@ -636,13 +745,13 @@ function diffHtml(it) {
     add('攻撃', it.atk - cur.atk); add('範囲', it.range - cur.range); add('速度', it.speed - cur.speed);
   } else if (it.kind === 'armor') {
     const cur = S.equip.armor || { hp: 0, def: 0, spd: 1 };
-    add('HP', it.hp - cur.hp); add('防御', it.def - cur.def); add('移動%', (it.spd - cur.spd) * 100);
+    add('HP', it.hp - cur.hp); add('防御', it.def - cur.def); add('移動%', (it.spd - cur.spd) * 100, 2);
   }
   return parts.length ? `<div class="diff">装備中と比較：${parts.join(' ')}</div>` : '';
 }
 
 function equipItem(it, toolSlot, n) {
-  if (S.inv.indexOf(it) < 0) return;
+  if (S.inv.indexOf(it) < 0 || isKeyItem(it)) return;
   if (it.kind === 'weapon' || it.kind === 'armor') {
     S.inv.splice(S.inv.indexOf(it), 1);
     const cur = S.equip[it.kind];
@@ -781,6 +890,7 @@ function sellSelected() {
       if (synthBaseUid === it.uid) synthBaseUid = null;
     }
     bulkSel.clear();
+    if (!S.inv.some(it => !it.locked)) bulkMode = false;
     commitItems();
   }, { okLabel: '売却する' });
 }
@@ -844,15 +954,18 @@ function renderInventory() {
     const n = () => (qty ? qty.get() : 1);
     if (qty) btns.appendChild(qty.el);
     let slotSel = null;
-    if (isTool) {
+    const isKey = isKeyItem(it);
+    if (isTool && !isKey) {
       slotSel = el('select', 'slot-sel');
       const def = defaultToolSlot(it);
       S.equip.tools.forEach((t, i) => i > 0 && slotSel.appendChild(makeOption(String(i), `道具${i + 1}へ${t ? (t.base === it.base ? '（追加）' : '（入替）') : ''}`, String(def))));
       btns.appendChild(slotSel);
     }
-    const eb = el('button', 'sub-btn primary', '装備');
-    eb.onclick = () => equipItem(it, slotSel ? +slotSel.value : 0, n());
-    btns.appendChild(eb);
+    if (!isKey) {
+      const eb = el('button', 'sub-btn primary', '装備');
+      eb.onclick = () => equipItem(it, slotSel ? +slotSel.value : 0, n());
+      btns.appendChild(eb);
+    }
     btns.appendChild(lockBtn(it));
     const wb = el('button', 'sub-btn', '倉庫へ');
     wb.title = '倉庫にしまいます（倉庫の中のアイテムは装備・売却・合成に使えません）';

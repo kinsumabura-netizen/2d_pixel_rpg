@@ -284,9 +284,24 @@ button.sell { background: #6b5320; box-shadow: inset -2px -2px 0 #4a3914, inset 
 .synth-sel { width: 100%; }
 .synth-preview { grid-column: 1 / -1; font-size: 12px; line-height: 1.6; background: #2a2638; border: 2px solid #120f1a; padding: 6px 8px; }
 .synth-preview .up { color: #7dff8a; }
+.keyed { font-size: 11px; color: #ffcf6b; margin-top: 1px; }
+.key-synth { grid-column: 1 / -1; font-size: 12px; line-height: 1.6; }
+.key-synth:not(:empty) { background: #3a2a1a; border: 2px solid #120f1a; padding: 6px 8px; }
 .synth-btn { margin-top: 6px; width: 100%; }
+.synth-mat-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; }
+.synth-mat-head .synth-label { margin-right: auto; }
+.synth-mats { grid-column: 1 / -1; max-height: 180px; overflow-y: auto; background: #1b1826; border: 2px solid #120f1a; padding: 2px 4px; }
+.synth-mat { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 1px 0; cursor: pointer; }
+.synth-mat .muted { margin-left: auto; }
+.synth-mat.locked { opacity: 0.5; cursor: default; }
 
-#hud-effects { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.filter-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+#filter h3 { font-size: 13px; margin: 10px 0 4px; }
+.filter-pets { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 8px; }
+.filter-pet { display: flex; align-items: center; gap: 4px; font-size: 12px; cursor: pointer; }
+#hud-effects { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+#hud-pet { font-size: 12px; line-height: 1.6; margin-top: 6px; padding-top: 4px; border-top: 1px solid #4a4364; }
+#hud-pet:empty { display: none; }
 #hud-effects:empty { display: none; }
 .chip { font-size: 11px; padding: 0 5px; background: rgba(0,0,0,0.5); border: 1px solid #4a4364; }
 .chip.slow { color: #ff9a9a; }
@@ -337,6 +352,7 @@ button.sell { background: #6b5320; box-shadow: inset -2px -2px 0 #4a3914, inset 
 .t1 { color: #d7b48a; } .t2 { color: #e8935a; } .t3 { color: #c3cad2; } .t4 { color: #e3e9f0; }
 .t5 { color: #ffffff; } .t6 { color: #ffd23f; } .t7 { color: #5fe0e8; } .t8 { color: #c88cff; }
 .t9 { color: #ff6a6a; } .t10 { color: #fff3a0; text-shadow: 0 0 4px #ffd23f; }
+.t11 { color: #ff9cf0; text-shadow: 0 0 4px #ff5ce1, 0 0 8px #b030ff; }
 
 /* ---------- 城の外 ---------- */
 #field { position: fixed; inset: 0; overflow: hidden; background: #000; }

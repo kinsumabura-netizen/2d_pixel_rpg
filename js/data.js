@@ -1,10 +1,11 @@
 'use strict';
 
 // ---------- アイテム ----------
-const TIER_COLORS = ['#b07a45', '#d07a38', '#8d949c', '#c4ccd6', '#eef2f7', '#f2c230', '#5fe0e8', '#b05cf0', '#e04848', '#fff3a0'];
-const TIER_DARK = ['#6b4423', '#8a4c1e', '#5c636b', '#8a939e', '#aab4c0', '#b08a18', '#2fa0a8', '#7530b0', '#9a2525', '#d4b840'];
-const WEAPON_PREFIX = ['木の', '銅の', '鉄の', '鋼の', '銀の', '黄金の', 'ミスリルの', '魔晶の', '竜牙の', '神々の'];
-const ARMOR_PREFIX = ['ぼろの', '丈夫な', '鉄縁の', '鋼の', '銀の', '黄金の', 'ミスリルの', '魔晶の', '竜鱗の', '神々の'];
+// ティア11は魔境の王だけが落とす（普通には出ない）
+const TIER_COLORS = ['#b07a45', '#d07a38', '#8d949c', '#c4ccd6', '#eef2f7', '#f2c230', '#5fe0e8', '#b05cf0', '#e04848', '#fff3a0', '#ff5ce1'];
+const TIER_DARK = ['#6b4423', '#8a4c1e', '#5c636b', '#8a939e', '#aab4c0', '#b08a18', '#2fa0a8', '#7530b0', '#9a2525', '#d4b840', '#8a1a7a'];
+const WEAPON_PREFIX = ['木の', '銅の', '鉄の', '鋼の', '銀の', '黄金の', 'ミスリルの', '魔晶の', '竜牙の', '神々の', '魔王の'];
+const ARMOR_PREFIX = ['ぼろの', '丈夫な', '鉄縁の', '鋼の', '銀の', '黄金の', 'ミスリルの', '魔晶の', '竜鱗の', '神々の', '魔王の'];
 
 // traits: 武器・防具の種類ごとの特性
 // grow: 合成元にした時の能力ごとの伸びやすさ（倍率、省略時は1）
@@ -96,7 +97,20 @@ const TOOL_DEFS = {
   potion: { name: '回復薬', desc: 'HPを最大値の50%回復し、状態異常をすべて回復', use: 'potion', amount: 0.5, color: '#e04848', price: 0, fixed: true },
   scroll: { name: '帰還の巻物', desc: '使うと即座に城へ帰還', minLv: 2, use: 'return', price: 25 },
   feather: { name: '不死鳥の羽', desc: '【自動発動】HPが0になった時、その場でHP全快で復活', minLv: 4, use: 'passive', price: 150 },
+  // キーアイテム：火山・寒冷のボスだけが落とす（拾えるだけで道具欄には入れられない）。鍛冶屋で武器・防具に合成して使う
+  keyW: { name: '紅蓮の竜核', desc: '炎竜王が落とす竜の心臓。鍛冶屋で武器に合成すると、魔境の王に本来のダメージを与えられるようになる', use: 'key', key: 'weapon', minLv: 99, price: 300, color: '#ff6a1f', glow: '#ffd23f' },
+  keyA: { name: '氷晶の護符', desc: '氷の巨人王が落とす護符。鍛冶屋で防具に合成すると、魔境の王の「滅びの波動」に耐えられるようになる', use: 'key', key: 'armor', minLv: 99, price: 300, color: '#4fb4f0', glow: '#ffffff' },
 };
+
+// キーアイテムを合成した武器・防具には印が付く
+const KEY_SYNTH_COST = 500;
+const KEYED_MARK = { weapon: '【破魔】', armor: '【守護】' };
+const KEYED_DESC = {
+  weapon: '破魔：魔境の王に本来のダメージを与えられる（無いとダメージが1/10000になる）',
+  armor: '守護：魔境の王の「滅びの波動」に耐えられる',
+};
+function isKeyItem(it) { return !!it && it.kind === 'tool' && TOOL_DEFS[it.base].use === 'key'; }
+function keyFor(kind) { return Object.keys(TOOL_DEFS).find(b => TOOL_DEFS[b].key === kind); }
 
 function toolWeight(base, lv) {
   switch (base) {
@@ -182,7 +196,7 @@ function hasEgo(it, ego) { return !!it && itemEgos(it).includes(ego); }
 function itemStatText(it) {
   if (it.kind === 'weapon') return `攻撃${round1(it.atk)} / 範囲${round1(it.range)} / 速度${Math.round(it.speed * 100) / 100}回/秒`;
   if (it.kind === 'armor') {
-    const pct = round1((it.spd - 1) * 100);
+    const pct = Math.round((it.spd - 1) * 10000) / 100;
     return `HP+${round1(it.hp)} / 防御${round1(it.def)} / 移動${pct >= 0 ? '+' : ''}${pct}%`;
   }
   return TOOL_DEFS[it.base].desc;
@@ -190,7 +204,7 @@ function itemStatText(it) {
 
 function itemDisplayName(it) {
   if (it.kind === 'tool') return `${it.name}×${it.count}`;
-  return it.name + (it.synth ? `+${it.synth}` : '');
+  return it.name + (it.synth ? `+${it.synth}` : '') + (it.keyed ? KEYED_MARK[it.kind] : '');
 }
 
 function egoText(it) {
@@ -222,14 +236,13 @@ function synthRangeGain(base, mat) {
   if (own > 0 || !mat || !WEAPON_BASES[mat.base].proj) return own;
   return 0.02 * Math.max(0, mat.tier - SYNTH_RANGE_MAT_TIER);
 }
-// 移動速度はどの防具も伸びるが、合成で上がる分は合計 +SYNTH_SPD_CAP まで。上限に近いほど伸びが小さくなる
+// 移動速度はどの防具も上限なく伸びるが、合成で上げた分が増えるほど伸びが小さくなる
+// （上げた分が+5%で1/2、+10%で1/5、+20%で1/17）。値は0.01%単位で保持する
 const SYNTH_SPD_STEP = 0.004;
-const SYNTH_SPD_CAP = 0.1;
-function synthSpdRoom(it) {
-  return Math.max(0, ARMOR_BASES[it.base].spd + SYNTH_SPD_CAP - it.spd);
-}
+const SYNTH_SPD_SOFT = 0.05;
 function synthSpdGain(base) {
-  return SYNTH_SPD_STEP * synthSpdRoom(base) / SYNTH_SPD_CAP;
+  const bonus = Math.max(0, base.spd - ARMOR_BASES[base.base].spd) / SYNTH_SPD_SOFT;
+  return SYNTH_SPD_STEP / (1 + bonus * bonus);
 }
 
 function synthResult(base, mat) {
@@ -245,7 +258,7 @@ function synthResult(base, mat) {
     const g = s => growOf(base, s) * m;
     r.hp = round1(base.hp + mat.hp * 0.1 * g('hp'));
     r.def = round1(base.def + mat.def * 0.1 * g('def'));
-    r.spd = Math.round((base.spd + Math.min(synthSpdRoom(base), synthSpdGain(base) * g('spd'))) * 1000) / 1000;
+    r.spd = Math.round((base.spd + synthSpdGain(base) * g('spd')) * 10000) / 10000;
   }
   r.synth = (base.synth || 0) + 1;
   return r;
@@ -277,8 +290,19 @@ const ENEMY_DEFS = [
   { name: 'アイスゴーレム', tpl: 'humanoid', lv: 8, env: ['cold'], pal: { p: '#9fd4f0', q: '#5a9cc8', e: '#ffffff' }, scale: 1.6, speed: 22, range: 10, interval: 1.8, hpMul: 2.0, atkMul: 1.2, sight: 100, effect: 'ice' },
   { name: '溶岩ゴーレム', tpl: 'humanoid', lv: 8, env: ['hot'], pal: { p: '#5a3a30', q: '#ff6a1f', e: '#ffd23f' }, scale: 1.6, speed: 22, range: 10, interval: 1.8, hpMul: 2.0, atkMul: 1.2, sight: 100, effect: 'fire' },
   { name: 'デーモン', tpl: 'demon', lv: 9, env: ENV_ALL, pal: { p: '#c83c3c', q: '#5a1e1e', e: '#ffef5a' }, scale: 1.3, speed: 42, range: 9, interval: 1.1, hpMul: 1.3, atkMul: 1.2, sight: 150 },
-  { name: 'ドラゴン', tpl: 'dragon', lv: 10, env: ['temperate', 'hot'], pal: { p: '#d94a2b', q: '#8a2a18', e: '#ffef5a', w: '#f2c230' }, scale: 1.5, speed: 34, range: 35, interval: 1.5, hpMul: 1.6, atkMul: 1.3, sight: 160, ranged: 'fire', effect: 'fire' },
+  { name: 'ドラゴン', tpl: 'dragon', lv: 10, env: ['temperate'], pal: { p: '#5cb84a', q: '#2e6b2a', e: '#ffef5a', w: '#d8f07a' }, scale: 1.5, speed: 34, range: 35, interval: 1.5, hpMul: 1.6, atkMul: 1.3, sight: 160, ranged: 'fire', effect: 'fire' },
   { name: 'フロストドラゴン', tpl: 'dragon', lv: 10, env: ['cold'], pal: { p: '#6fb8e8', q: '#2a5a8a', e: '#ffffff', w: '#e0f4ff' }, scale: 1.5, speed: 34, range: 35, interval: 1.5, hpMul: 1.6, atkMul: 1.3, sight: 160, ranged: 'ice', effect: 'ice' },
+  // ペット・撃破記録は配列の位置で敵を指すため、新しい敵は末尾に足す
+  { name: 'レッドドラゴン', tpl: 'dragon', lv: 10, env: ['hot'], pal: { p: '#d94a2b', q: '#8a2a18', e: '#ffef5a', w: '#f2c230' }, scale: 1.5, speed: 34, range: 35, interval: 1.5, hpMul: 1.6, atkMul: 1.3, sight: 160, ranged: 'fire', effect: 'fire' },
+  // heal: range 以内で最もHPの割合が低い味方（自分を含む）を interval 秒ごとに 攻撃力×pow 回復する
+  { name: 'フェアリー', tpl: 'fairy', lv: 5, env: ENV_ALL, pal: { p: '#ffe4cc', q: '#ff9ad5', e: '#3a2a5a', r: '#ff8fa8', w: '#c8f4ff', d: '#9affb0' }, scale: 1, speed: 30, range: 8, interval: 1.4, hpMul: 0.9, atkMul: 0.6, sight: 110, heal: { range: 70, interval: 3, pow: 1.5 } },
+  // ボス：env が空なので普通には出現せず、各地の奥地（LAIRS）の祭壇にだけ現れる。boss は LAIRS の key
+  // drop: 倒すと必ず落とすキーアイテム。keyRes: 武器にキーアイテムを合成していないと受けるダメージがこの値で割られる
+  // special: 時々使う特殊攻撃。charge 秒ためてから radius 以内に放つ。防具にキーアイテムを合成していないと noKeyDmg の固定ダメージ
+  { name: '氷の巨人王', tpl: 'humanoid', lv: 10, env: [], boss: 'cold', drop: 'keyA', pal: { p: '#e4f4ff', q: '#4a8fd1', e: '#5fe0e8' }, scale: 2.6, speed: 26, range: 14, interval: 1.6, hpMul: 12, atkMul: 1.8, sight: 170, effect: 'ice' },
+  { name: '炎竜王', tpl: 'dragon', lv: 10, env: [], boss: 'hot', drop: 'keyW', pal: { p: '#a8281a', q: '#4a0e08', e: '#ffef5a', w: '#ff9a2a' }, scale: 2.4, speed: 30, range: 60, interval: 1.7, hpMul: 12, atkMul: 1.7, sight: 170, ranged: 'fire', effect: 'fire' },
+  { name: '魔境の王', tpl: 'demon', lv: 10, env: [], boss: 'temperate', pal: { p: '#4a3a7a', q: '#1b1030', e: '#ff3b3b' }, scale: 2.6, speed: 32, range: 12, interval: 1.3, hpMul: 20, atkMul: 1.9, sight: 170,
+    keyRes: 10000, regen: 0.001, special: { name: '滅びの波動', every: [10, 14], charge: 2, radius: 110, noKeyDmg: 30000, keyAtkMul: 1.5 } },
 ];
 
 const ATTACK_NAMES = {
@@ -287,7 +311,8 @@ const ATTACK_NAMES = {
   'オオカミ': '噛みつき', 'スケルトン': '骨の剣', '毒サソリ': '毒針', 'サラマンダー': '火炎弾',
   'オーク': '斧の一撃', 'イエティ': '凍てつく拳', 'ヘルハウンド': '炎の牙', '魔導士': '魔法弾',
   '氷の精霊': '氷の魔法', '炎の魔導士': '炎の魔法', 'ゴーレム': '岩の拳', 'アイスゴーレム': '氷塊の拳',
-  '溶岩ゴーレム': '溶岩の拳', 'デーモン': '魔爪', 'ドラゴン': '火炎ブレス', 'フロストドラゴン': '吹雪のブレス',
+  '溶岩ゴーレム': '溶岩の拳', 'デーモン': '魔爪', 'ドラゴン': '火炎ブレス', 'フロストドラゴン': '吹雪のブレス', 'レッドドラゴン': '業火のブレス', 'フェアリー': '妖精の一撃',
+  '氷の巨人王': '氷河の鉄槌', '炎竜王': '煉獄のブレス', '魔境の王': '魔王の爪',
 };
 const EFFECT_NAMES = { poison: '毒', sticky: 'ねばねば', ice: '凍傷', fire: '熱い' };
 
@@ -307,7 +332,7 @@ function pickEnemyIndex(zoneLv, env) {
 
 // ---------- ペット ----------
 // ムチで攻撃した敵が（どんな手段でも）倒れた時に、特性「調教」の確率で1回だけ判定する。攻撃回数では確率が上がらない
-// トドメを刺した敵の最大HP・攻撃・防御のこの割合がペットに加算される
+// トドメを刺した敵の最大HP・攻撃・防御・移動速度のこの割合がペットに加算される
 const PET_GROW_RATE = 0.01;
 
 // 牧舎：連れ歩き枠（S.pet）とは別にペットを預けておく場所。最初は建っていない
@@ -324,25 +349,37 @@ function makePet(idx, m = 1) {
     hp: round1(32 * Math.pow(1.45, L - 1) * d.hpMul * m),
     atk: round1(5 * Math.pow(1.4, L - 1) * d.atkMul * m),
     def: round1(Math.pow(1.35, L - 1) * m),
+    spd: d.speed,
   };
 }
 
+// 移動速度を持たない旧データは元の敵の速さ
+function petSpeed(pet) { return pet.spd !== undefined ? pet.spd : ENEMY_DEFS[pet.idx].speed; }
+
 function petStats(pet) {
   const d = ENEMY_DEFS[pet.idx];
-  return { maxHp: Math.round(pet.hp), atk: pet.atk, def: pet.def, range: d.range, interval: d.interval, speed: d.speed };
+  return { maxHp: Math.round(pet.hp), atk: pet.atk, def: pet.def, range: d.range, interval: d.interval, speed: petSpeed(pet), heal: d.heal || null };
 }
+
+// 回復役の1回の回復量
+function healAmount(atk, heal) { return Math.max(1, Math.round(atk * heal.pow)); }
+
+// 移動速度は勇者の基本の速さに対する割合で表す
+function petSpeedPct(speed) { return round1(speed / BASE_SPEED * 100); }
 
 function petStatText(pet) {
   const ps = petStats(pet);
-  return `HP${ps.maxHp} / 攻撃${round1(ps.atk)} / 防御${round1(ps.def)} / 範囲${ps.range}`;
+  return `HP${ps.maxHp} / 攻撃${round1(ps.atk)} / 防御${round1(ps.def)} / 範囲${ps.range} / 移動${petSpeedPct(ps.speed)}%` +
+    (ps.heal ? ` / 回復${healAmount(ps.atk, ps.heal)}（${ps.heal.interval}秒ごと）` : '');
 }
 
 // 増えた量を返す
 function growPet(pet, e) {
-  const gain = { hp: e.maxHp * PET_GROW_RATE, atk: e.atk * PET_GROW_RATE, def: e.edef * PET_GROW_RATE };
+  const gain = { hp: e.maxHp * PET_GROW_RATE, atk: e.atk * PET_GROW_RATE, def: e.edef * PET_GROW_RATE, spd: e.d.speed * PET_GROW_RATE };
   pet.hp = round1(pet.hp + gain.hp);
   pet.atk = Math.round((pet.atk + gain.atk) * 100) / 100;
   pet.def = Math.round((pet.def + gain.def) * 100) / 100;
+  pet.spd = Math.round((petSpeed(pet) + gain.spd) * 100) / 100;
   pet.kills++;
   return gain;
 }
@@ -350,6 +387,19 @@ function growPet(pet, e) {
 function ranchHasRoom() { return !!S.ranch && S.ranch.pets.length < S.ranch.slots; }
 // 連れ歩き枠が埋まっていて牧舎にも空きが無ければ、新しいペットは仲間にならない
 function canTame() { return !S.pet || ranchHasRoom(); }
+
+// ---------- フィルタ ----------
+// minTier 未満の武器・防具は拾った瞬間に売却する（0 で無効）。noTame の敵は仲間にしない
+function autoSells(it) { return (it.kind === 'weapon' || it.kind === 'armor') && it.tier < S.filter.minTier; }
+function tameAllowed(idx) { return !ENEMY_DEFS[idx].boss && !S.filter.noTame.includes(idx); }
+
+// ネタバレ防止のため、フィルタには倒したことのある敵だけを出す
+function markDefeated(idx) { S.defeated[idx] = 1; }
+
+// ムチを手にしたことがあれば、ペットのフィルタを出す
+function knowsTaming() {
+  return S.ranchUnlocked || [S.equip.weapon, ...S.inv, ...S.storage].some(it => it && it.base === 'whip');
+}
 
 // 旧データ：Lv制だったペットを、そのLvの強さの能力値に置き換える
 function migratePet(pet) {
@@ -374,7 +424,7 @@ const HP_STEPS = [10, 20, 30, 40, 50, 60, 70, 80, 90];
 const NUM_CONDS = {
   hp: { name: 'HP', values: HP_STEPS, unit: '%', def: 50, label: (v, op) => `HPが${v}%${op === 'le' ? '以下' : '以上'}` },
   gold: { name: '稼いだゴールド', values: [10, 20, 50, 100, 200, 500, 1000, 2000, 5000], unit: 'ゴールド', def: 100, label: (v, op) => `稼いだゴールドが${v}${op === 'le' ? '以下' : '以上'}` },
-  items: { name: '拾ったアイテム', values: [1, 2, 3, 5, 10, 15, 20, 30], unit: '個', def: 5, label: (v, op) => `拾ったアイテムが${v}個${op === 'le' ? '以下' : '以上'}` },
+  items: { name: '拾った装備', values: [1, 2, 3, 5, 10, 15, 20, 30], unit: '個', def: 5, label: (v, op) => `拾った装備が${v}個${op === 'le' ? '以下' : '以上'}` },
   kills: { name: '倒した敵', values: [1, 3, 5, 10, 20, 30, 50, 100], unit: '体', def: 10, label: (v, op) => `倒した敵が${v}体${op === 'le' ? '以下' : '以上'}` },
   area: { name: '今いるエリア', values: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], fmt: v => `Lv${v}`, def: 3, label: (v, op) => `今いるエリアがLv${v}${op === 'le' ? '以下' : '以上'}` },
   pet: { name: 'ペットとの距離', values: [1, 2, 3, 5, 8, 12, 20], unit: '歩', def: 5, within: true, label: (v, op) => `ペットとの距離が${v}歩${op === 'le' ? '以内' : '以上'}` },
@@ -431,8 +481,9 @@ function actLabel(key) {
   return key;
 }
 
+// 「ペットとの距離」はペット自身がターゲットになる
 function condHasTarget(cond) {
-  return cond.startsWith('inrange') || cond.startsWith('see_');
+  return cond.startsWith('inrange') || cond.startsWith('see_') || cond.startsWith('pet_');
 }
 
 // 無意味な組み合わせなら理由を返す（グレーアウト＆実行時スキップ）
@@ -453,6 +504,9 @@ function ruleIssue(rule, equip, pileTaken, pat) {
   }
   if (act === 'attack' && (cond === 'see_item' || cond === 'inrange_item')) {
     return 'アイテムは攻撃できないため、この行は無視されます';
+  }
+  if (act === 'attack' && cond.startsWith('pet_')) {
+    return 'ペットは攻撃できないため、この行は無視されます';
   }
   if (act === 'pile' && !S.pile) {
     return '遺失物が無いため、この行は無視されます';
@@ -477,6 +531,8 @@ function defaultRules(k) {
       { cond: 'items_ge_5', act: 'pat_R' },
       { cond: 'pile_taken', act: 'pat_R' },
       { cond: 'inrange', act: 'attack' },
+      { cond: 'pet_ge_12', act: 'move' },
+      { cond: 'pet_ge_5', act: 'wait' },
       { cond: 'see_enemy', act: 'move' },
       { cond: 'see_item', act: 'move' },
       { cond: 'always', act: 'pile' },
@@ -547,11 +603,14 @@ function newSave() {
     pet: null,
     ranch: null,
     ranchUnlocked: false,
+    filter: { minTier: 0, noTame: [] },
+    defeated: {},
     stats: { sorties: 0, returns: 0, deaths: 0, kills: 0, maxLv: 1 },
     sortie: null,
     lastDeath: null,
     toolsV: 2,
     spdV: 1,
+    mapTiles: MAP_TILES,
     message: { type: 'info', text: `ようこそ！ 最初は武器も防具もありません。城の近くでアイテムを拾い集めましょう。道具1の回復薬は、城に戻るたびに${POTION_MAX}個まで補充されます。行動タスクを整えたら「城の外へ出撃する」を押してください。北は寒冷地帯、南は火山地帯です。` },
   };
   refillPotion();
@@ -596,6 +655,24 @@ function migrateTools() {
   }
 }
 
+// 旧データ：マップの大きさが変わったら、遺失物と出撃中の位置を「城からの向きと距離」が同じ場所へ移す
+function migrateMapSize() {
+  const old = S.mapTiles || 512;
+  if (old === MAP_TILES) return;
+  S.mapTiles = MAP_TILES;
+  const oldWorld = old * TILE, oldHalf = oldWorld / 2;
+  const move = p => {
+    if (!p) return;
+    let dx = (p.x - oldHalf) % oldWorld, dy = (p.y - oldHalf) % oldWorld;
+    if (dx >= oldHalf) dx -= oldWorld; else if (dx < -oldHalf) dx += oldWorld;
+    if (dy >= oldHalf) dy -= oldWorld; else if (dy < -oldHalf) dy += oldWorld;
+    p.x = wrap(CASTLE_X + dx);
+    p.y = wrap(CASTLE_Y + dy);
+  };
+  move(S.pile);
+  move(S.sortie);
+}
+
 function saveGame() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* 保存不可の環境では無視 */ }
 }
@@ -610,6 +687,10 @@ function loadGame() {
       S.pet = migratePet(S.pet) || null;
       if (S.ranch === undefined) S.ranch = null;
       if (S.pet) S.ranchUnlocked = true;
+      if (!S.filter) S.filter = { minTier: 0, noTame: [] };
+      if (!S.defeated) S.defeated = {};
+      // 仲間にしたペットは倒したことがある扱い
+      for (const pet of [S.pet, ...(S.ranch ? S.ranch.pets : [])]) if (pet) markDefeated(pet.idx);
       if (!S.patterns) {
         // 旧データ：1つだったタスク一覧をパターンAへ移し、帰還は帰城パターンに任せる
         S.patterns = defaultPatterns();
@@ -622,6 +703,8 @@ function loadGame() {
       // 廃止した中間の方角（北北東など）は時計回りに隣の8方位へ寄せる
       for (const r of allRules()) {
         if (r.act.startsWith('dir_') && +r.act.slice(4) % 2) r.act = `dir_${(+r.act.slice(4) + 1) % 16}`;
+        // 廃止した「ペットに向かって進む」は、ペットがターゲットになる「ターゲットに向かって進む」へ
+        if (r.act === 'topet') r.act = 'move';
       }
       migrateTools();
       migrateStepConds();
@@ -629,8 +712,9 @@ function loadGame() {
       if (!(S.spdV >= 1)) {
         S.spdV = 1;
         const armors = [...S.inv, ...S.storage, S.equip.armor, ...(S.pile ? S.pile.items : [])];
-        for (const it of armors) if (it && it.kind === 'armor') it.spd = Math.min(it.spd, ARMOR_BASES[it.base].spd + SYNTH_SPD_CAP);
+        for (const it of armors) if (it && it.kind === 'armor') it.spd = Math.min(it.spd, ARMOR_BASES[it.base].spd + 0.1);
       }
+      migrateMapSize();
       if (!S.sortie) refillPotion();
       return;
     }
