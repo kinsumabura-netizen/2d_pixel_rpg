@@ -538,7 +538,10 @@ function actLabel(key) {
   if (key === 'wait') return '待つ';
   if (key.startsWith('dir_')) return `${DIRS[+key.slice(4)]}に向かって進む`;
   if (key.startsWith('end_')) return `${END_DIRS[key.slice(4)].name}に向かって進む`;
-  if (key.startsWith('tool_')) return `道具${+key.slice(5) + 1}を使用`;
+  if (key.startsWith('tool_')) {
+    const base = TOOL_SLOT_BASES[+key.slice(5)];
+    return base ? `${TOOL_DEFS[base].name}を使う` : `道具${+key.slice(5) + 1}を使用`;
+  }
   return key;
 }
 
@@ -603,6 +606,7 @@ function defaultRules(k) {
   }
   if (k === 'R') {
     return [
+      { cond: 'hp_le_10', act: 'tool_1' }, // 帰還の巻物（持っていない時は無視される）
       { cond: 'hp_le_50', act: 'tool_0' },
       { cond: 'hp_le_10', act: 'castle' },
       { cond: 'inrange', act: 'attack' },

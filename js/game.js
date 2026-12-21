@@ -73,9 +73,29 @@ function sortieSnapshot() {
   return {
     v: SORTIE_SNAP_V, x: p.x, y: p.y, hp: p.hp, status: G.status,
     bag: G.bag, gold: G.gold, kills: G.kills, maxLv: G.maxLv, pattern: G.pattern, left: G.left,
-    pileTaken: G.pileTaken, tamed: G.tamed, autoSold: G.autoSold, bossDown: G.bossDown, slotUp: G.slotUp || 0, time: G.time, weak: G.weak,
+    pileTaken: G.pileTaken, tamed: G.tamed, autoSold: G.autoSold, bossDown: G.bossDown, slotUp: G.slotUp || 0, time: G.time, weak: G.weak, abyss: !!G.abyss,
     pets: G.pets.map(pt => ({ x: pt.x, y: pt.y, hp: pt.hp, dead: pt.dead })),
   };
+}
+
+// 東の果て（魔境の最奥）から戻った時、魔境の王を倒すのに必要なキーアイテムをそれとなく仄めかす
+function keyItemHint() {
+  if (!G.abyss || S.bossFirst.temperate || G.bossDown.temperate) return '';
+  const owned = base => [...S.inv, ...S.storage].some(it => it.kind === 'tool' && it.base === base);
+  const lines = [];
+  if (!heroWeaponKeyed()) {
+    lines.push(owned('keyW')
+      ? `持ち帰った${TOOL_DEFS.keyW.name}から、熱い脈動を感じる…。鍛冶屋で武器に宿せば、あの王にも刃が届くのではないか。`
+      : 'あの地の王には、どんな武器も通じない気がする…。南の果ての火口に棲む竜の心臓には、魔を焼く力が宿るという言い伝えがある。');
+  }
+  if (!heroArmorKeyed()) {
+    lines.push(owned('keyA')
+      ? `持ち帰った${TOOL_DEFS.keyA.name}が、静かに冷気を放っている…。鍛冶屋で防具に宿せば、あの恐ろしい波動にも耐えられるかもしれない。`
+      : 'あの地に満ちる波動は、どんな鎧も貫いてしまいそうだ…。北の果ての凍てつく地には、波動を退ける護符を守る巨人がいるらしい。');
+  }
+  if (!lines.length) return '';
+  return '<div class="lore-note"><b>魔境の最奥から戻った勇者は、こうつぶやいた。</b><br>'
+    + lines.map(l => `「${escapeHtml(l)}」`).join('<br>') + '</div>';
 }
 
 function isResumable(snap) { return !!snap && snap.v === SORTIE_SNAP_V; }
@@ -110,6 +130,7 @@ function buildSortie(snap) {
       status: Object.assign(newStatus(), snap.status), zoneLv: G.env.lv, weak: !!snap.weak,
     });
     if (snap.slotUp) G.slotUp = snap.slotUp;
+    if (snap.abyss) G.abyss = true;
   }
   if (S.pile) G.items.push({ isItem: true, pile: true, x: S.pile.x, y: S.pile.y, bob: 0, _d: 0 });
   // 序盤で倒れて落とした遺失物がある間は、この出撃中ずっと序盤のエリアに弱い敵しか現れない（拾った後も持ち帰るまで続く）。
@@ -202,8 +223,17 @@ function finishSortie() {
     S.ranchUnlocked = true;
     S.ranchIntro = true;
   }
+  html += keyItemHint();
   S.stats.kills += G.kills;
+  const endsWere = endsUnlocked();
   S.stats.maxLv = Math.max(S.stats.maxLv, G.maxLv);
+  // 最深Lv10に初めて届いた時は、行き先に「〜の果て」が加わったことを教える（気づかないままになりやすいため）
+  if (!endsWere && endsUnlocked()) {
+    html += '<div class="unlock-note"><b>新しい行き先が増えました！</b><br>'
+      + '行動タスクの「進む」→「方角」で、<b>北の果て・南の果て・東の果て・西の果て</b>を選べるようになりました。'
+      + '果てには、強大なボスが待つ祭壇があります。<br>'
+      + '「今いるエリアがLv○以上 → 帰城」をOFFにして、果てを目指してみましょう。</div>';
+  }
   S.sortie = null;
   S.message = { type, html };
   saveGame();
@@ -369,6 +399,7 @@ function update(dt) {
     G.env = infoAt(p.x, p.y);
     G.zoneLv = G.env.lv;
     G.maxLv = Math.max(G.maxLv, G.zoneLv);
+    if (G.env.biome === 'abyss') G.abyss = true; // 東の果て（魔境の最奥）に入った
   }
   G.spawnT -= dt;
   if (G.spawnT <= 0) {

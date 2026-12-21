@@ -886,13 +886,14 @@ function equipItem(it, toolSlot, n) {
   commitItems();
 }
 
-function sellItem(it, n) {
+// list：売るアイテムが入っている一覧（所持品か倉庫）
+function sellItem(it, n, list = S.inv) {
   if (it.locked) return;
   if (it.kind === 'tool') {
     const total = sellPrice(it) * n;
     const sell = () => {
-      if (S.inv.indexOf(it) < 0 || it.locked) return;
-      takeFromList(S.inv, it, Math.min(n, it.count));
+      if (list.indexOf(it) < 0 || it.locked) return;
+      takeFromList(list, it, Math.min(n, it.count));
       S.gold += total;
       commitItems();
     };
@@ -901,8 +902,8 @@ function sellItem(it, n) {
   } else {
     const price = sellPrice(it);
     gameConfirm(`${itemDisplayName(it)}を${price}ゴールドで売却しますか？`, () => {
-      if (S.inv.indexOf(it) < 0 || it.locked) return;
-      S.inv.splice(S.inv.indexOf(it), 1);
+      if (list.indexOf(it) < 0 || it.locked) return;
+      list.splice(list.indexOf(it), 1);
       if (synthBaseUid === it.uid) synthBaseUid = null;
       S.gold += price;
       commitItems();
@@ -943,71 +944,82 @@ function sortItems(list, filter) {
 
 
 // ---------- まとめて売却 ----------
-let bulkMode = false;
-const bulkSel = new Map(); // uid → 売却する個数
+// まとめて売却：所持品と倉庫のそれぞれで、選んだアイテムを一度に売る
+const BULK = {
+  inv: { on: false, sel: new Map(), list: () => S.inv, filter: () => invFilter, bar: '#bulk-bar', render: () => renderInventory() },
+  storage: { on: false, sel: new Map(), list: () => S.storage, filter: () => storageFilter, bar: '#storage-bulk-bar', render: () => renderStorage() },
+}; // sel：uid → 売却する個数
 
-function bulkItems() {
-  return S.inv.filter(it => bulkSel.has(it.uid) && !it.locked);
+// 一覧から無くなったアイテムの選択を外し、一覧が空ならまとめて売却を終える
+function syncBulk(b) {
+  const list = b.list();
+  for (const uid of [...b.sel.keys()]) if (!list.some(it => it.uid === uid)) b.sel.delete(uid);
+  if (!list.length) b.on = false;
 }
 
-function bulkTotal() {
-  return bulkItems().reduce((sum, it) => sum + sellPrice(it) * Math.min(bulkSel.get(it.uid), it.count || 1), 0);
+function bulkItems(b) {
+  return b.list().filter(it => b.sel.has(it.uid) && !it.locked);
 }
 
-function renderBulkBar() {
-  const bar = $('#bulk-bar');
+function bulkTotal(b) {
+  return bulkItems(b).reduce((sum, it) => sum + sellPrice(it) * Math.min(b.sel.get(it.uid), it.count || 1), 0);
+}
+
+function renderBulkBar(b) {
+  const bar = $(b.bar);
   bar.innerHTML = '';
-  bar.classList.toggle('on', bulkMode);
-  if (!S.inv.length && !bulkMode) return;
-  if (bulkMode) {
-    const items = bulkItems();
+  bar.classList.toggle('on', b.on);
+  if (!b.list().length && !b.on) return;
+  if (b.on) {
+    const items = bulkItems(b);
     bar.appendChild(el('span', 'bulk-sum', `${items.length}件選択中 ／ 合計 `));
-    bar.lastChild.appendChild(el('b', 'gold', `${bulkTotal()}ゴールド`));
+    bar.lastChild.appendChild(el('b', 'gold', `${bulkTotal(b)}ゴールド`));
     const all = el('button', 'sub-btn', '表示中をすべて選択');
     all.title = 'ロック中のアイテムは選択されません';
     all.onclick = () => {
-      for (const it of sortItems(S.inv, invFilter)) if (!it.locked) bulkSel.set(it.uid, it.count || 1);
-      renderInventory();
+      for (const it of sortItems(b.list(), b.filter())) if (!it.locked) b.sel.set(it.uid, it.count || 1);
+      b.render();
     };
     const none = el('button', 'sub-btn', '選択解除');
     none.disabled = !items.length;
-    none.onclick = () => { bulkSel.clear(); renderInventory(); };
+    none.onclick = () => { b.sel.clear(); b.render(); };
     const sell = el('button', 'sub-btn sell', '選択したアイテムを売却');
     sell.disabled = !items.length;
-    sell.onclick = sellSelected;
+    sell.onclick = () => sellSelected(b);
     bar.append(all, none, sell);
   }
-  const tg = el('button', 'sub-btn' + (bulkMode ? ' on' : ''), bulkMode ? 'まとめて売却を終える' : 'まとめて売却');
-  if (!bulkMode) tg.style.marginLeft = 'auto';
-  tg.onclick = () => { bulkMode = !bulkMode; bulkSel.clear(); renderInventory(); };
+  const tg = el('button', 'sub-btn' + (b.on ? ' on' : ''), b.on ? 'まとめて売却を終える' : 'まとめて売却');
+  if (!b.on) tg.style.marginLeft = 'auto';
+  tg.onclick = () => { b.on = !b.on; b.sel.clear(); b.render(); };
   bar.appendChild(tg);
 }
 
-function sellSelected() {
-  const items = bulkItems();
+function sellSelected(b) {
+  const items = bulkItems(b);
   if (!items.length) return;
-  const total = bulkTotal();
-  const names = items.map(it => it.kind === 'tool' ? `${it.name}×${Math.min(bulkSel.get(it.uid), it.count)}` : itemDisplayName(it));
+  const total = bulkTotal(b);
+  const names = items.map(it => it.kind === 'tool' ? `${it.name}×${Math.min(b.sel.get(it.uid), it.count)}` : itemDisplayName(it));
   const shown = names.slice(0, 8).join('、') + (names.length > 8 ? ` ほか${names.length - 8}件` : '');
   gameConfirm(`${items.length}件のアイテムを、合計${total}ゴールドで売却しますか？\n\n${shown}`, () => {
-    for (const it of bulkItems()) {
-      const n = Math.min(bulkSel.get(it.uid), it.count || 1);
+    const list = b.list();
+    for (const it of bulkItems(b)) {
+      const n = Math.min(b.sel.get(it.uid), it.count || 1);
       S.gold += sellPrice(it) * n;
-      if (it.kind === 'tool') takeFromList(S.inv, it, n);
-      else S.inv.splice(S.inv.indexOf(it), 1);
+      if (it.kind === 'tool') takeFromList(list, it, n);
+      else list.splice(list.indexOf(it), 1);
       if (synthBaseUid === it.uid) synthBaseUid = null;
     }
-    bulkSel.clear();
-    if (!S.inv.some(it => !it.locked)) bulkMode = false;
+    b.sel.clear();
+    if (!list.some(it => !it.locked)) b.on = false;
     commitItems();
   }, { okLabel: '売却する' });
 }
 
-function bulkRow(it, row) {
+function bulkRow(it, row, b) {
   row.classList.add('bulk');
   const cb = el('input', 'bulk-check');
   cb.type = 'checkbox';
-  cb.checked = bulkSel.has(it.uid);
+  cb.checked = b.sel.has(it.uid);
   cb.disabled = !!it.locked;
   row.prepend(cb);
   if (it.locked) {
@@ -1018,8 +1030,8 @@ function bulkRow(it, row) {
   row.classList.toggle('selected', cb.checked);
   const btns = el('div', 'inv-btns wrap');
   if (it.kind === 'tool') {
-    const qty = qtyInput(it, () => { if (bulkSel.has(it.uid)) { bulkSel.set(it.uid, qty.get()); renderBulkBar(); } });
-    if (bulkSel.has(it.uid)) qty.el.querySelector('input').value = bulkSel.get(it.uid);
+    const qty = qtyInput(it, () => { if (b.sel.has(it.uid)) { b.sel.set(it.uid, qty.get()); renderBulkBar(b); } });
+    if (b.sel.has(it.uid)) qty.el.querySelector('input').value = b.sel.get(it.uid);
     qty.el.onclick = e => e.stopPropagation();
     btns.appendChild(qty.el);
     row._qty = qty;
@@ -1027,11 +1039,11 @@ function bulkRow(it, row) {
   btns.appendChild(el('span', 'muted', `${sellPrice(it)}ゴールド${it.kind === 'tool' ? '/個' : ''}`));
   row.appendChild(btns);
   const toggle = () => {
-    if (bulkSel.has(it.uid)) bulkSel.delete(it.uid);
-    else bulkSel.set(it.uid, row._qty ? row._qty.get() : 1);
-    cb.checked = bulkSel.has(it.uid);
+    if (b.sel.has(it.uid)) b.sel.delete(it.uid);
+    else b.sel.set(it.uid, row._qty ? row._qty.get() : 1);
+    cb.checked = b.sel.has(it.uid);
     row.classList.toggle('selected', cb.checked);
-    renderBulkBar();
+    renderBulkBar(b);
   };
   cb.onclick = e => { e.stopPropagation(); toggle(); };
   row.onclick = toggle;
@@ -1042,10 +1054,9 @@ function renderInventory() {
   const top = box.scrollTop;
   box.innerHTML = '';
   document.querySelectorAll('#inv-tabs button').forEach(b => b.classList.toggle('on', b.dataset.f === invFilter));
-  for (const uid of [...bulkSel.keys()]) if (!S.inv.some(it => it.uid === uid)) bulkSel.delete(uid);
-  if (!S.inv.length) bulkMode = false;
+  syncBulk(BULK.inv);
   $('#inv-count').textContent = `${S.inv.length}種類`;
-  renderBulkBar();
+  renderBulkBar(BULK.inv);
   const list = sortItems(S.inv, invFilter);
   if (!list.length) {
     box.appendChild(el('p', 'muted', '所持品はありません。城の外で拾ったアイテムは、無事に城へ帰還すると持ち帰れます。'));
@@ -1053,7 +1064,7 @@ function renderInventory() {
   for (const it of list) {
     const row = el('div', 'inv-item');
     row.innerHTML = `<div class="icon-box"><img src="${iconUrl(it)}" alt=""></div><div class="slot-body">${itemBodyHtml(it)}${diffHtml(it)}</div>`;
-    if (bulkMode) { bulkRow(it, row); box.appendChild(row); continue; }
+    if (BULK.inv.on) { bulkRow(it, row, BULK.inv); box.appendChild(row); continue; }
     const btns = el('div', 'inv-btns wrap');
     const isTool = it.kind === 'tool';
     const sb = el('button', 'sub-btn sell');
@@ -1070,7 +1081,7 @@ function renderInventory() {
     }
     btns.appendChild(lockBtn(it));
     const wb = el('button', 'sub-btn', '倉庫へ');
-    wb.title = '倉庫にしまいます（倉庫の中のアイテムは装備・売却・合成に使えません）';
+    wb.title = '倉庫にしまいます（倉庫の中のアイテムは装備・合成に使えません。売却は倉庫からもできます）';
     wb.onclick = () => storeItem(it, n());
     btns.appendChild(wb);
     sellLabel();
@@ -1089,22 +1100,33 @@ function renderStorage() {
   const box = $('#storage');
   box.innerHTML = '';
   document.querySelectorAll('#storage-tabs button').forEach(b => b.classList.toggle('on', b.dataset.f === storageFilter));
+  syncBulk(BULK.storage);
   $('#storage-count').textContent = `${S.storage.length}種類`;
+  renderBulkBar(BULK.storage);
   const list = sortItems(S.storage, storageFilter);
   if (!list.length) {
-    box.appendChild(el('p', 'muted', '倉庫は空です。所持品の「倉庫へ」でしまえます。'));
+    box.appendChild(el('p', 'muted', '倉庫は空です。所持品の「倉庫へ」でしまえます。倉庫の中のアイテムも、そのまま売却できます。'));
     return;
   }
   for (const it of list) {
     const row = el('div', 'inv-item');
     row.innerHTML = `<div class="icon-box"><img src="${iconUrl(it)}" alt=""></div><div class="slot-body">${itemBodyHtml(it)}</div>`;
+    if (BULK.storage.on) { bulkRow(it, row, BULK.storage); box.appendChild(row); continue; }
     const btns = el('div', 'inv-btns wrap');
-    const qty = it.kind === 'tool' ? qtyInput(it) : null;
+    const sb = el('button', 'sub-btn sell');
+    const sellLabel = () => { sb.textContent = `売却 ${sellPrice(it) * (qty ? qty.get() : 1)}ゴールド`; };
+    const qty = it.kind === 'tool' ? qtyInput(it, sellLabel) : null;
     if (qty) btns.appendChild(qty.el);
     btns.appendChild(lockBtn(it));
     const rb = el('button', 'sub-btn primary', '取り出す');
     rb.onclick = () => retrieveItem(it, qty ? qty.get() : 1);
     btns.appendChild(rb);
+    // 倉庫から直接売れる（ロック中は売れない）
+    sellLabel();
+    sb.disabled = !!it.locked;
+    if (it.locked) sb.title = 'ロック中のため売却できません（「ロック中」を押すと解除できます）';
+    sb.onclick = () => sellItem(it, qty ? qty.get() : 1, S.storage);
+    btns.appendChild(sb);
     row.appendChild(btns);
     box.appendChild(row);
   }
@@ -1265,7 +1287,7 @@ const GOALS = [
     done: () => S.stats.maxLv >= 7,
   },
   { text: 'Lv10のエリアまで行こう', hint: '北は寒冷地帯、南は火山地帯です。「防寒」「耐熱」の付いた防具があると進みやすくなります。', done: () => S.stats.maxLv >= 10 },
-  { text: 'ボスを倒そう', hint: '奥地にある祭壇を探しましょう。見つけた祭壇はミニマップに表示されます。', done: () => Object.keys(S.bossFirst || {}).length > 0 },
+  { text: 'ボスを倒そう', hint: '行動タスクの「進む」→「方角」で「北の果て」「南の果て」「東の果て」を選び、果てにある祭壇を目指しましょう。見つけた祭壇はミニマップに表示されます。', done: () => Object.keys(S.bossFirst || {}).length > 0 },
 ];
 
 function renderGoal() {
