@@ -5,7 +5,25 @@ let storageFilter = 'all';
 let synthBaseUid = null;
 const synthMatSel = new Set(); // 素材に選んだ装備の uid
 
+// 早送りの案内：ゲームを止めて説明し、早送りボタンを光らせる（早送りを使うか出撃が終わるまで光らせ続ける）
+// 出撃画面（#field）の中にあるとメッセージの暗幕より手前に出せないので、案内中だけボタンの列を body 直下へ移す
+function showSpeedGuide() {
+  const c = $('#hud-controls');
+  c.classList.add('speed-guide');
+  document.body.appendChild(c);
+  gameConfirm('画面右下の「>>」「>>>」ボタンで、ゲームの進行を2倍・4倍に速くできます。\n勇者の冒険を早送りで見守りましょう！', null, { alert: true, okLabel: 'わかった' });
+}
+
+function hideSpeedGuide() {
+  const c = $('#hud-controls');
+  if (!c.classList.contains('speed-guide')) return;
+  c.classList.remove('speed-guide');
+  $('#hud').appendChild(c);
+  if (confirmOpen) $('#confirm-ok').click(); // 案内を出したまま早送りを押したら、案内も閉じる
+}
+
 function showCastle() {
+  hideSpeedGuide();
   $('#field').classList.add('hidden');
   $('#castle').classList.remove('hidden');
   renderCastle();
@@ -181,7 +199,7 @@ function dirEntries(cur) {
 
 function actArgEntries(type) {
   if (type === 'go') return GO_TARGETS;
-  if (type === 'tool') return S.equip.tools.map((t, i) => [String(i), `${i + 1}：${t ? itemDisplayName(t) : '空き'}`]);
+  if (type === 'tool') return TOOL_SLOT_BASES.map((b, i) => [String(i), `${i + 1}：${TOOL_DEFS[b].name}`]);
   if (type === 'pat') return PATTERN_KEYS.map(k => [k, patternName(k)]);
   return null;
 }
@@ -482,7 +500,8 @@ function renderEquip() {
       box.appendChild(row);
       return;
     }
-    box.appendChild(slotRow(`道具${i + 1}`, t, '空き', () => { addToInventory(t); eq.tools[i] = null; commitItems(); }));
+    box.appendChild(slotRow(`道具${i + 1}`, t, `${TOOL_DEFS[TOOL_SLOT_BASES[i]].name}：なし（帰還すると、持っている分が自動で入ります）`,
+      () => { addToInventory(t); eq.tools[i] = null; commitItems(); }));
   });
 
   const pile = $('#pile-info');
@@ -852,6 +871,7 @@ function equipItem(it, toolSlot, n) {
     if (cur) addToInventory(cur);
     S.equip[it.kind] = it;
   } else {
+    toolSlot = toolSlotFor(it.base); // 道具は種類ごとに入る欄が決まっている
     if (toolSlot < 1) return;
     const cur = S.equip.tools[toolSlot];
     const part = takeFromList(S.inv, it, n);
@@ -921,12 +941,6 @@ function sortItems(list, filter) {
     .sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (b.tier || 0) - (a.tier || 0) || a.name.localeCompare(b.name, 'ja'));
 }
 
-function defaultToolSlot(it) {
-  const same = S.equip.tools.findIndex((t, i) => i > 0 && t && t.base === it.base);
-  if (same > 0) return same;
-  const empty = S.equip.tools.findIndex((t, i) => i > 0 && !t);
-  return empty > 0 ? empty : 1;
-}
 
 // ---------- まとめて売却 ----------
 let bulkMode = false;
@@ -1047,17 +1061,11 @@ function renderInventory() {
     const qty = isTool ? qtyInput(it, sellLabel) : null;
     const n = () => (qty ? qty.get() : 1);
     if (qty) btns.appendChild(qty.el);
-    let slotSel = null;
     const isKey = isKeyItem(it);
-    if (isTool && !isKey) {
-      slotSel = el('select', 'slot-sel');
-      const def = defaultToolSlot(it);
-      S.equip.tools.forEach((t, i) => i > 0 && slotSel.appendChild(makeOption(String(i), `道具${i + 1}へ${t ? (t.base === it.base ? '（追加）' : '（入替）') : ''}`, String(def))));
-      btns.appendChild(slotSel);
-    }
     if (!isKey) {
       const eb = el('button', 'sub-btn primary', '装備');
-      eb.onclick = () => equipItem(it, slotSel ? +slotSel.value : 0, n());
+      if (isTool) eb.title = `道具${toolSlotFor(it.base) + 1}に入れます`;
+      eb.onclick = () => equipItem(it, 0, n());
       btns.appendChild(eb);
     }
     btns.appendChild(lockBtn(it));
@@ -1147,27 +1155,57 @@ function setupAutoToggles() {
   $('#castle .castle-main').addEventListener('pointerdown', () => { if (autoSortieTimer) cancelAutoSortie(); });
 }
 
-const AUTO_SORTIE_SEC = 5;
+// 連続出撃：帰還後しばらく城の画面を見せ、出撃ボタンのゲージが溜まりきったら自動で出撃する
+const AUTO_SORTIE_SEC = 10;
 let autoSortieTimer = null;
 
 function startAutoSortieCountdown() {
   cancelAutoSortie();
-  let left = AUTO_SORTIE_SEC;
+  const btn = $('#sortie');
+  btn.classList.add('charging');
+  btn.textContent = '城の外へ出撃する（自動）';
+  let elapsed = 0, last = performance.now();
   const tick = () => {
+    const now = performance.now(), dt = (now - last) / 1000;
+    last = now;
     if (!S.autoSortie || G) { cancelAutoSortie(); return; }
-    if (confirmOpen) return; // 確認メッセージを出している間は待つ
-    if (left <= 0) { cancelAutoSortie(); startSortie(); return; }
-    $('#sortie').textContent = `${left}秒後に自動で出撃`;
-    left--;
+    if (confirmOpen || !$('#report-modal').classList.contains('hidden')) return; // 確認や原因の表示中は溜めない
+    elapsed += dt;
+    btn.style.setProperty('--charge', `${Math.min(100, elapsed / AUTO_SORTIE_SEC * 100)}%`);
+    if (elapsed >= AUTO_SORTIE_SEC) { cancelAutoSortie(); startSortie(); }
   };
-  autoSortieTimer = setInterval(tick, 1000);
+  autoSortieTimer = setInterval(tick, 100);
   tick();
 }
 
 function cancelAutoSortie() {
   if (autoSortieTimer) clearInterval(autoSortieTimer);
   autoSortieTimer = null;
-  $('#sortie').textContent = '城の外へ出撃する';
+  const btn = $('#sortie');
+  btn.classList.remove('charging');
+  btn.style.removeProperty('--charge');
+  btn.textContent = '城の外へ出撃する';
+}
+
+// 連続出撃と自動合成が両方ONの時：拾ってきた中に装備中よりティアの高い武器・防具があれば持ち替える。
+// 前の装備はロックして倉庫へしまう（低いティアの装備に合成を重ね続けないように）
+function autoUpgrade(picked) {
+  const changes = [];
+  for (const kind of ['weapon', 'armor']) {
+    const cur = S.equip[kind];
+    if (!cur) continue;
+    const power = it => kind === 'weapon' ? it.atk : it.hp + it.def;
+    const best = picked
+      .filter(it => it.kind === kind && !it.locked && S.inv.includes(it) && it.tier > cur.tier)
+      .sort((a, b) => b.tier - a.tier || power(b) - power(a))[0];
+    if (!best) continue;
+    S.inv.splice(S.inv.indexOf(best), 1);
+    S.equip[kind] = best;
+    cur.locked = true;
+    S.storage.push(cur);
+    changes.push({ from: cur, to: best });
+  }
+  return changes;
 }
 
 // 拾ってきた武器・防具を、装備中の同じ種類の装備に1つずつ合成する。お金が尽きたら残りは所持品に残す
@@ -1221,7 +1259,11 @@ const GOALS = [
     hint: 'パターンAの「今いるエリアがLv3以上 → 帰城」をLv5に変えましょう。「HPが50%以下 → 帰城」の割合を上げると、遠くでも安全に帰れます。',
     done: () => S.stats.maxLv >= 5,
   },
-  { text: '敵を仲間にしよう', hint: '特性「調教」を持つムチで敵を倒すと、仲間になることがあります。', done: () => !!S.ranchUnlocked || S.pets.length > 0 },
+  {
+    text: 'Lv7のエリアまで行こう',
+    hint: 'パターンAの「今いるエリアがLv5以上 → 帰城」をLv7に変えましょう。合成で武器・防具を強くしておくと安全です。',
+    done: () => S.stats.maxLv >= 7,
+  },
   { text: 'Lv10のエリアまで行こう', hint: '北は寒冷地帯、南は火山地帯です。「防寒」「耐熱」の付いた防具があると進みやすくなります。', done: () => S.stats.maxLv >= 10 },
   { text: 'ボスを倒そう', hint: '奥地にある祭壇を探しましょう。見つけた祭壇はミニマップに表示されます。', done: () => Object.keys(S.bossFirst || {}).length > 0 },
 ];

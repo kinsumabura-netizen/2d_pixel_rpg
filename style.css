@@ -1,3 +1,10 @@
+/* フォントは同梱（DotGothic16、SIL Open Font License 1.1。ライセンスは fonts/OFL-DotGothic16.txt） */
+@font-face {
+  font-family: 'DotGothic16';
+  src: url('fonts/DotGothic16-Regular.ttf') format('truetype');
+  font-display: swap;
+}
+
 * { box-sizing: border-box; }
 
 html, body {
@@ -508,3 +515,16 @@ button.sell { background: #6b5320; box-shadow: inset -2px -2px 0 #4a3914, inset 
 .toast.good { background: #2b4a30; }
 .toast.bad { background: #6a2b2b; }
 .toast.hide { opacity: 0; }
+
+/* 連続出撃：自動出撃までのゲージ（出撃ボタンの背景が左から溜まっていく） */
+button.big.charging {
+  background: linear-gradient(90deg, #ffd86b var(--charge, 0%), #8a6a2a var(--charge, 0%));
+}
+
+/* 早送りの案内：確認メッセージの暗幕より手前に出して、早送りボタンを光らせる */
+#hud-controls.speed-guide { position: fixed; z-index: 70; pointer-events: auto; }
+#hud-controls.speed-guide [data-speed="2"],
+#hud-controls.speed-guide [data-speed="4"] {
+  outline: 3px solid #ffd86b; outline-offset: 2px;
+  animation: guide-pulse 1s ease-in-out infinite;
+}

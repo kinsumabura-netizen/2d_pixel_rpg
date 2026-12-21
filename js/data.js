@@ -109,6 +109,26 @@ const KEYED_DESC = {
   weapon: '破魔：魔境の王に本来のダメージを与えられる（無いとダメージが1/10000になる）',
   armor: '守護：魔境の王の「滅びの波動」に耐えられる',
 };
+// 道具欄は3つで固定：1は回復薬、2は帰還の巻物、3は不死鳥の羽
+const TOOL_SLOT_BASES = ['potion', 'scroll', 'feather'];
+function toolSlotFor(base) { return TOOL_SLOT_BASES.indexOf(base); }
+function emptyTools() { return TOOL_SLOT_BASES.map(() => null); }
+
+// 所持品にある帰還の巻物・不死鳥の羽を、それぞれの道具欄へまとめて入れる（ロック中のものも入れる）
+function autoEquipTools() {
+  const moved = [];
+  for (const it of [...S.inv]) {
+    if (it.kind !== 'tool') continue;
+    const slot = toolSlotFor(it.base);
+    if (slot < 1) continue;
+    S.inv.splice(S.inv.indexOf(it), 1);
+    const cur = S.equip.tools[slot];
+    if (cur) { cur.count += it.count; cur.locked = cur.locked || it.locked; } else S.equip.tools[slot] = it;
+    moved.push(`${it.name}×${it.count}`);
+  }
+  return moved;
+}
+
 function isKeyItem(it) { return !!it && it.kind === 'tool' && TOOL_DEFS[it.base].use === 'key'; }
 function keyFor(kind) { return Object.keys(TOOL_DEFS).find(b => TOOL_DEFS[b].key === kind); }
 
@@ -644,7 +664,7 @@ function newSave() {
     uid: 1,
     gold: 0,
     patterns: defaultPatterns(),
-    equip: { weapon: null, armor: null, tools: [null, null, null, null, null] },
+    equip: { weapon: null, armor: null, tools: emptyTools() },
     inv: [],
     storage: [],
     pile: null,
@@ -657,7 +677,7 @@ function newSave() {
     stats: { sorties: 0, returns: 0, deaths: 0, kills: 0, maxLv: 1 },
     sortie: null,
     lastDeath: null,
-    toolsV: 2,
+    toolsV: 3,
     spdV: 1,
     mapTiles: MAP_TILES,
     foundLairs: {}, // 見つけた奥地の祭壇（LAIRS の key → true）
@@ -706,6 +726,30 @@ function migrateTools() {
   for (const r of allRules()) {
     if (r.act.startsWith('tool_') && slotMap[+r.act.slice(5)] !== undefined) r.act = `tool_${slotMap[+r.act.slice(5)]}`;
   }
+}
+
+// 旧データ：自由に入れられた5つの道具欄を、種類ごとに固定の3つへ移す。
+// 道具を使うタスクは移った先の欄を使うようにし、空き欄を指していたタスクは無効化しておく
+function migrateToolSlots() {
+  if (S.toolsV >= 3) return;
+  S.toolsV = 3;
+  const old = S.equip.tools;
+  const tools = emptyTools();
+  const slotMap = {};
+  old.forEach((t, i) => {
+    if (!t) return;
+    const slot = toolSlotFor(t.base);
+    if (slot < 0) { addToInventory(t); return; }
+    slotMap[i] = slot;
+    if (tools[slot]) tools[slot].count += t.count; else tools[slot] = t;
+  });
+  S.equip.tools = tools;
+  for (const r of allRules()) {
+    if (!r.act.startsWith('tool_')) continue;
+    const to = slotMap[+r.act.slice(5)];
+    if (to === undefined) { r.act = 'tool_1'; r.off = true; } else r.act = `tool_${to}`;
+  }
+  autoEquipTools();
 }
 
 // 旧データ：マップの大きさが変わったら、遺失物と出撃中の位置を「城からの向きと距離」が同じ場所へ移す
@@ -765,6 +809,7 @@ function loadGame() {
         if (r.act === 'topet') r.act = 'move';
       }
       migrateTools();
+      migrateToolSlots();
       migrateStepConds();
       // 旧データ：上限なく伸びていた合成による移動速度を、新しい上限まで戻す
       if (!(S.spdV >= 1)) {
@@ -806,10 +851,13 @@ function equippedList() {
 }
 
 // 倒れた扱い：装備は現在地にドロップ（最新の1か所のみ保持）、持ち帰り前の入手品とお金は消滅。回復薬は落とさず補充される
+// 序盤（このLv以下のエリア）で倒れた時は、遺失物を持ち帰るまで弱い敵しか現れないようにして、取り戻しやすくする
+const WEAK_PILE_LV = 3;
+
 function applyDeath(x, y) {
   const dropped = equippedList();
-  if (dropped.length) S.pile = { x, y, items: dropped };
-  S.equip = { weapon: null, armor: null, tools: [S.equip.tools[0], null, null, null, null] };
+  if (dropped.length) S.pile = { x, y, items: dropped, weak: infoAt(x, y).lv <= WEAK_PILE_LV };
+  S.equip = { weapon: null, armor: null, tools: [S.equip.tools[0], ...emptyTools().slice(1)] };
   refillPotion();
   S.stats.deaths++;
   return dropped;

@@ -73,7 +73,7 @@ function sortieSnapshot() {
   return {
     v: SORTIE_SNAP_V, x: p.x, y: p.y, hp: p.hp, status: G.status,
     bag: G.bag, gold: G.gold, kills: G.kills, maxLv: G.maxLv, pattern: G.pattern, left: G.left,
-    pileTaken: G.pileTaken, tamed: G.tamed, autoSold: G.autoSold, bossDown: G.bossDown, slotUp: G.slotUp || 0, time: G.time,
+    pileTaken: G.pileTaken, tamed: G.tamed, autoSold: G.autoSold, bossDown: G.bossDown, slotUp: G.slotUp || 0, time: G.time, weak: G.weak,
     pets: G.pets.map(pt => ({ x: pt.x, y: pt.y, hp: pt.hp, dead: pt.dead })),
   };
 }
@@ -107,11 +107,14 @@ function buildSortie(snap) {
     Object.assign(G, {
       bag: snap.bag, gold: snap.gold, kills: snap.kills, maxLv: snap.maxLv, pattern: snap.pattern, left: snap.left,
       pileTaken: snap.pileTaken, tamed: snap.tamed, autoSold: snap.autoSold, bossDown: snap.bossDown, time: snap.time,
-      status: Object.assign(newStatus(), snap.status), zoneLv: G.env.lv,
+      status: Object.assign(newStatus(), snap.status), zoneLv: G.env.lv, weak: !!snap.weak,
     });
     if (snap.slotUp) G.slotUp = snap.slotUp;
   }
   if (S.pile) G.items.push({ isItem: true, pile: true, x: S.pile.x, y: S.pile.y, bob: 0, _d: 0 });
+  // 序盤で倒れて落とした遺失物がある間は、この出撃中ずっと序盤のエリアに弱い敵しか現れない（拾った後も持ち帰るまで続く）。
+  // 取り戻しやすくするための手加減なので、プレイヤーには知らせない
+  if (!snap) G.weak = !!(S.pile && S.pile.weak);
   G.pets = S.pets.map((sp, i) => {
     const ps = snap && snap.pets && snap.pets[i];
     const pt = spawnPet(sp, ps ? ps.x : G.player.x - 14 - i * 10, ps ? ps.y : G.player.y + (i % 2 ? 6 : 0));
@@ -135,6 +138,8 @@ function buildSortie(snap) {
     addLog('HPが減ったり装備を集めたりすると、自動で城へ帰ります');
   }
   showField();
+  // 2回目の出撃までに早送りを一度も使っていなければ、ゲームを止めて早送りボタンを教える
+  if (!snap && S.stats.sorties === 2 && !S.usedSpeedUp) showSpeedGuide();
 }
 
 function endSortie(reason) {
@@ -151,18 +156,25 @@ function finishSortie() {
   let html;
   let type;
   let synthShort = 0;
+  let upgrades = [];
   if (r === 'return' || r === 'scroll') {
     type = 'good';
     S.stats.returns++;
     for (const it of G.bag) addToInventory(it);
     S.gold += G.gold;
     refillPotion();
+    const equipped = autoEquipTools();
     html = escapeHtml(r === 'scroll' ? '帰還の巻物で城に戻りました。' : '無事に城へ帰還しました。');
     if (G.gold) html += `<br>持ち帰ったお金：<span class="gold">${G.gold}ゴールド</span>`;
     if (G.autoSold) html += `（自動売却した装備${G.autoSold}個の代金を含む）`;
     html += G.bag.length
       ? `<br>持ち帰ったアイテム：${G.bag.map(it => `<span class="t${it.tier || 0}">${escapeHtml(itemDisplayName(it))}</span>`).join('、')}`
       : '<br>持ち帰ったアイテムはありません。';
+    if (equipped.length) html += `<br>道具欄に入れた道具：${escapeHtml(equipped.join('、'))}`;
+    if (S.autoSynth && S.autoSortie) {
+      upgrades = autoUpgrade(G.bag);
+      for (const c of upgrades) html += `<br>装備を持ち替え：${escapeHtml(itemDisplayName(c.from))} → <span class="t${c.to.tier}">${escapeHtml(itemDisplayName(c.to))}</span>（前の装備はロックして倉庫へ）`;
+    }
     if (S.autoSynth) {
       const res = autoSynth(G.bag);
       for (const d of res.done) html += `<br>自動合成：<span class="t${d.base.tier}">${escapeHtml(itemDisplayName(d.base))}</span>（素材${d.n}個）`;
@@ -198,6 +210,9 @@ function finishSortie() {
   G = null;
   hideOverlay();
   showCastle();
+  for (const c of upgrades) {
+    showToast(`ティアの高い${c.to.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(c.to)}」に持ち替えました（前の装備は倉庫へ）`, 'good', 4000);
+  }
   if (synthShort) showToast(`お金が足りず、拾った装備${synthShort}個を自動合成できませんでした`, 'bad', 4000);
   if (type === 'good' && S.autoSortie) startAutoSortieCountdown();
 }
@@ -233,7 +248,8 @@ function trySpawnEnemy(initial) {
   const pos = randomSpawnPos(initial);
   if (!pos) return;
   const info = infoAt(pos.x, pos.y);
-  G.enemies.push(makeEnemy(pickEnemyIndex(info.lv, info.env || 'temperate'), pos.x, pos.y));
+  const lv = G.weak && info.lv <= WEAK_PILE_LV ? 1 : info.lv;
+  G.enemies.push(makeEnemy(pickEnemyIndex(lv, info.env || 'temperate'), pos.x, pos.y));
 }
 
 function trySpawnItem(initial) {
@@ -1018,7 +1034,7 @@ function useTool(n) {
 
 function handleZeroHp() {
   const p = G.player;
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < S.equip.tools.length; i++) {
     const t = S.equip.tools[i];
     if (t && TOOL_DEFS[t.base].use === 'passive') {
       consumeTool(i);

@@ -61,6 +61,8 @@ function init() {
     b.onclick = () => {
       gameSpeed = +b.dataset.speed;
       document.querySelectorAll('#hud-controls [data-speed]').forEach(x => x.classList.toggle('on', x === b));
+      if (gameSpeed >= 2 && !S.usedSpeedUp) { S.usedSpeedUp = true; saveGame(); }
+      if (gameSpeed >= 2) hideSpeedGuide();
     };
   });
   const toggleRules = () => {
