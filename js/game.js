@@ -61,33 +61,75 @@ function calcDmg(atk, def) {
 }
 
 // ---------- 出撃と帰還 ----------
-function startSortie() {
+function startSortie() { buildSortie(null); }
+
+// ページを閉じた時の出撃の続きから再開する（敵と地面のアイテムは作り直す）
+function resumeSortie(snap) { buildSortie(snap); }
+
+// 出撃中の状態のうち、再開に必要なものだけをセーブ用にまとめる
+const SORTIE_SNAP_V = 2;
+function sortieSnapshot() {
+  const p = G.player;
+  return {
+    v: SORTIE_SNAP_V, x: p.x, y: p.y, hp: p.hp, status: G.status,
+    bag: G.bag, gold: G.gold, kills: G.kills, maxLv: G.maxLv, pattern: G.pattern, left: G.left,
+    pileTaken: G.pileTaken, tamed: G.tamed, autoSold: G.autoSold, bossDown: G.bossDown, slotUp: G.slotUp || 0, time: G.time,
+    pets: G.pets.map(pt => ({ x: pt.x, y: pt.y, hp: pt.hp, dead: pt.dead })),
+  };
+}
+
+function isResumable(snap) { return !!snap && snap.v === SORTIE_SNAP_V; }
+
+function saveSortie() {
+  if (!G || G.ending) return;
+  S.sortie = sortieSnapshot();
+  saveGame();
+}
+
+function buildSortie(snap) {
   cancelAutoSortie();
   const st = computeStats(S.equip);
+  const sx = snap ? snap.x : CASTLE_X, sy = snap ? snap.y : CASTLE_Y + 30;
   G = {
     st,
     armorColor: armorColorOf(S.equip.armor),
-    player: { x: CASTLE_X, y: CASTLE_Y + 30, hp: st.maxHp, face: 1, anim: 0, atkCd: 0, toolCd: 0, moving: false, swing: 0, flash: 0 },
+    player: { x: sx, y: sy, hp: snap ? Math.max(1, Math.min(snap.hp, st.maxHp)) : st.maxHp, face: 1, anim: 0, atkCd: 0, toolCd: 0, moving: false, swing: 0, flash: 0 },
     enemies: [], items: [], fx: [], texts: [], log: [], bag: [],
     left: false, pattern: 'A', activeRule: -1, target: null, time: 0,
     spawnT: 0, zoneT: 0, zoneLv: 1, maxLv: 1, kills: 0, saveT: 3, hudT: 0,
     hudDirty: true, logDirty: true, ending: null,
     gold: 0, status: newStatus(), tickT: 1, regenT: 3, pileTaken: false, roam: null, tamed: [], autoSold: 0,
     hits: [], lastHit: null, poisoner: null, deathReport: null,
-    env: infoAt(CASTLE_X, CASTLE_Y + 30), curSpeed: st.speed, speedMul: 1,
+    env: infoAt(sx, sy), curSpeed: st.speed, speedMul: 1,
     bossDown: {}, // この出撃で倒したボス（城に戻ると復活する）
   };
+  if (snap) {
+    Object.assign(G, {
+      bag: snap.bag, gold: snap.gold, kills: snap.kills, maxLv: snap.maxLv, pattern: snap.pattern, left: snap.left,
+      pileTaken: snap.pileTaken, tamed: snap.tamed, autoSold: snap.autoSold, bossDown: snap.bossDown, time: snap.time,
+      status: Object.assign(newStatus(), snap.status), zoneLv: G.env.lv,
+    });
+    if (snap.slotUp) G.slotUp = snap.slotUp;
+  }
   if (S.pile) G.items.push({ isItem: true, pile: true, x: S.pile.x, y: S.pile.y, bob: 0, _d: 0 });
-  G.pets = S.pets.map((sp, i) => spawnPet(sp, G.player.x - 14 - i * 10, G.player.y + (i % 2 ? 6 : 0)));
-  S.message = null;
-  const first = S.stats.sorties === 0;
-  if (first) S.castleGuide = true; // 初めて城に戻った時に城の案内を出す
-  S.stats.sorties++;
-  S.sortie = { x: G.player.x, y: G.player.y };
+  G.pets = S.pets.map((sp, i) => {
+    const ps = snap && snap.pets && snap.pets[i];
+    const pt = spawnPet(sp, ps ? ps.x : G.player.x - 14 - i * 10, ps ? ps.y : G.player.y + (i % 2 ? 6 : 0));
+    if (ps) { pt.hp = Math.min(ps.hp, pt.maxHp); pt.dead = !!ps.dead; }
+    return pt;
+  });
+  const first = !snap && S.stats.sorties === 0;
+  if (!snap) {
+    S.message = null;
+    if (first) S.castleGuide = true; // 初めて城に戻った時に城の案内を出す
+    S.stats.sorties++;
+  }
+  S.sortie = sortieSnapshot();
   saveGame();
-  for (let i = 0; i < 200 && G.enemies.length < 12; i++) trySpawnEnemy(true);
-  for (let i = 0; i < 100 && G.items.filter(it => !it.pile).length < 4; i++) trySpawnItem(true);
-  addLog('城を出発した');
+  // 再開した時は、敵とアイテムを画面のすぐ外に出し直す（開いた瞬間に目の前に敵がいる状態にはしない）
+  for (let i = 0; i < 200 && G.enemies.length < 12; i++) trySpawnEnemy(!snap);
+  for (let i = 0; i < 100 && G.items.filter(it => !it.pile).length < 4; i++) trySpawnItem(!snap);
+  addLog(snap ? '前回の続きから冒険を再開した' : '城を出発した');
   if (first) {
     addLog('勇者は「行動タスク」に従って自動で戦い、アイテムを拾います');
     addLog('HPが減ったり装備を集めたりすると、自動で城へ帰ります');
@@ -329,8 +371,7 @@ function update(dt) {
   G.saveT -= dt;
   if (G.saveT <= 0 && !G.ending) {
     G.saveT = 3;
-    S.sortie = { x: p.x, y: p.y };
-    saveGame();
+    saveSortie();
   }
 }
 

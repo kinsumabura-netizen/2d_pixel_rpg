@@ -85,9 +85,14 @@ function init() {
   setupAutoToggles();
 
   getMinimapBase();
+  // 出撃中にページを閉じていたら、その続きから再開する
   // 初めて遊ぶ人は城の設定画面を飛ばして、すぐ冒険を始める（設定は初回の帰還後に紹介する）
-  if (S.stats.sorties === 0) startSortie();
+  if (isResumable(S.sortie)) resumeSortie(S.sortie);
+  else if (S.stats.sorties === 0) startSortie();
   else showCastle();
+  // ページを閉じる・裏に回す直前にも出撃中の状態を保存して、失う進行を減らす
+  window.addEventListener('pagehide', saveSortie);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) saveSortie(); });
   requestAnimationFrame(frame);
 }
 

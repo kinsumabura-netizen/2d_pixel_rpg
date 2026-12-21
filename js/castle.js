@@ -1102,9 +1102,10 @@ function renderStorage() {
   }
 }
 
-// 出撃中にページが閉じられた場合は倒れた扱い
+// 古い形式の保存データ（位置しか残っていない）で出撃中にページが閉じられていた場合は倒れた扱い
+// 続きから再開できる新しい形式の保存データは、ここでは扱わない（main.js の init で再開する）
 function handleInterruptedSortie() {
-  if (!S.sortie) return;
+  if (!S.sortie || isResumable(S.sortie)) return;
   const dropped = applyDeath(S.sortie.x, S.sortie.y);
   S.sortie = null;
   S.message = {
