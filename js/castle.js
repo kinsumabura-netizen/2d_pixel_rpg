@@ -911,7 +911,7 @@ function renderSynth() {
   const prev = el('div', 'synth-preview');
   if (base && mats.length) {
     const { r, cost } = synthChain(base, mats);
-    prev.innerHTML = `<div class="muted">${escapeHtml(itemDisplayName(base))} → ${escapeHtml(base.name)}+${r.synth}</div>` +
+    prev.innerHTML = `<div class="muted">${escapeHtml(itemDisplayName(base))} → ${escapeHtml(itemDisplayName(Object.assign({}, base, { synth: r.synth })))}</div>` +
       synthPreviewHtml(base, r) +
       (mats.some(m => itemEgos(m).length) ? '<div class="muted">※素材の特殊能力は引き継がれません</div>' : '');
     const b = el('button', 'primary synth-btn', mats.length > 1 ? `${mats.length}個まとめて合成する（${cost}ゴールド）` : `合成する（${cost}ゴールド）`);

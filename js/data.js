@@ -370,7 +370,13 @@ function itemStatText(it) {
 
 function itemDisplayName(it) {
   if (it.kind === 'tool') return `${it.name}×${it.count}`;
-  return it.name + (it.synth ? `+${it.synth}` : '');
+  return keyedPrefix(it) + it.name + (it.synth ? `+${it.synth}` : '');
+}
+
+// キーアイテムを合成した装備は、名前の頭に【破魔】（武器）・【守護】（防具）を付けて見分けられるようにする
+function keyedPrefix(it) {
+  if (!it.keyed) return '';
+  return it.kind === 'weapon' ? '【破魔】' : it.kind === 'armor' ? '【守護】' : '';
 }
 
 function egoText(it) {
