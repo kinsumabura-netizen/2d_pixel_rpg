@@ -231,7 +231,10 @@ select {
 }
 .pile img { width: 28px; height: 28px; image-rendering: pixelated; flex: none; }
 .pet-line { color: #9affb0; }
-.pet-row { border-color: #4f9a62; }
+.pet-row { border-color: #4f9a62; flex-wrap: wrap; }
+/* 説明文が狭くなる時（スマホ・3列表示のPCなど）は、ボタンを説明文の下の段に回して説明文の幅を確保する */
+.pet-row .slot-body { flex: 1 1 180px; }
+.pet-row .inv-btns.wrap { max-width: none; margin-left: auto; }
 #pet-info { margin-top: 6px; }
 #ranch .row-buttons { margin-top: 8px; }
 
