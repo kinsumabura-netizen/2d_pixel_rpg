@@ -942,7 +942,7 @@ function newSave() {
 
 // ===== 一時的なテスト用の初期装備（確認が終わったら TEST_START を false にするか、この部分を消す） =====
 // 新しく始めた時（データ初期化を含む）に、オリハルコンの弓+50・オリハルコンの板金鎧+50（防寒・耐熱）・不死鳥の羽（上限の3個）を持たせる
-const TEST_START = true;
+const TEST_START = false;
 function applyTestStart() {
   let bow = makeWeapon('bow', 10, 1, false);
   const bowMat = makeWeapon('bow', 10, 1, false);
