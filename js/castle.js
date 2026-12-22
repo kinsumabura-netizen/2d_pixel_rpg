@@ -553,7 +553,7 @@ function renderEquip() {
   const spdPct = Math.round(st.speed / BASE_SPEED * 10000) / 100;
   $('#stats').innerHTML = [
     ['最大HP', st.maxHp], ['防御力', round1(st.def)], ['移動速度', spdPct + '%'],
-    ['攻撃力', round1(st.atk)], ['攻撃範囲', round1(st.range)], ['攻撃速度', st.aspd + '回/秒'], ['視界', round1(st.view)],
+    ['攻撃力', round1(st.atk)], ['攻撃範囲', round1(S.equip.weapon ? S.equip.weapon.range : st.range)], ['攻撃速度', st.aspd + '回/秒'], ['視界', round1(st.view)],
   ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
 
   const box = $('#equip-slots');
@@ -853,7 +853,7 @@ function synthPreviewHtml(base, r) {
     return `<div>${label} ${rd(a)}${suffix} → <b>${rd(b)}${suffix}</b>${diff ? ` <span class="up">(+${diff})</span>` : ''}</div>`;
   };
   if (base.kind === 'weapon') {
-    return row('攻撃', base.atk, r.atk) + row('範囲', weaponRange(base), weaponRange(r), '', 2) + row('速度', base.speed, r.speed, '回/秒', 2);
+    return row('攻撃', base.atk, r.atk) + row('範囲', base.range, r.range, '', 2) + row('速度', base.speed, r.speed, '回/秒', 2);
   }
   return row('HP+', base.hp, r.hp) + row('防御', base.def, r.def) + row('移動', (base.spd - 1) * 100, (r.spd - 1) * 100, '%', 2);
 }
@@ -1004,7 +1004,7 @@ function diffHtml(it) {
   };
   if (it.kind === 'weapon') {
     const cur = S.equip.weapon || FIST;
-    add('攻撃', it.atk - cur.atk); add('範囲', weaponRange(it) - weaponRange(cur)); add('速度', it.speed - cur.speed);
+    add('攻撃', it.atk - cur.atk); add('範囲', it.range - cur.range); add('速度', it.speed - cur.speed);
   } else if (it.kind === 'armor') {
     const cur = S.equip.armor || { hp: 0, def: 0, spd: 1 };
     add('HP', it.hp - cur.hp); add('防御', it.def - cur.def); add('移動%', (it.spd - cur.spd) * 100, 2);

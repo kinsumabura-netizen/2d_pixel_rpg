@@ -360,7 +360,7 @@ function itemEgoVal(it, ego) { return hasEgo(it, ego) ? egoVal(ego, it.tier) : 0
 function egoDesc(ego, tier) { return EGO_DEFS[ego].desc(egoVal(ego, tier)); }
 
 function itemStatText(it) {
-  if (it.kind === 'weapon') return `攻撃${round1(it.atk)} / 範囲${round1(weaponRange(it))} / 速度${Math.round(it.speed * 100) / 100}回/秒`;
+  if (it.kind === 'weapon') return `攻撃${round1(it.atk)} / 範囲${round1(it.range)} / 速度${Math.round(it.speed * 100) / 100}回/秒`;
   if (it.kind === 'armor') {
     const pct = Math.round((it.spd - 1) * 10000) / 100;
     return `HP+${round1(it.hp)} / 防御${round1(it.def)} / 移動${pct >= 0 ? '+' : ''}${pct}%`;
@@ -402,16 +402,20 @@ function synthCost(base) {
 // 基本値では伸びない武器も、ティア5以上の弓・杖を素材にした時だけわずかに伸びる（ティア5で+0.02〜ティア10で+0.12）
 const SYNTH_RANGE_BASE = 30;
 const SYNTH_RANGE_MAT_TIER = 4;
-// 攻撃範囲の上限。スマホの縦画面で、勇者から画面の上下の端まで（約200）の1.5倍
-const RANGE_MAX = 300;
-// 弓・杖の伸びやすさ。上限に近づくほどさらに伸びにくくなる（オリハルコンの弓：+0で94、+100で約200、+300で約280）
+// 弓・杖は、範囲がこの値に近づくほど伸びにくくなる（スマホの縦画面で、勇者から画面の上下の端までの約1.5倍）。
+// 超えた後も止まらず、斧やムチに同じティアの弓・杖を合成した時と同じ量だけ伸び続ける
+const SYNTH_RANGE_SOFT = 300;
 const SYNTH_RANGE_PROJ = 1 / 3;
-// 実際に使う攻撃範囲。上限ができる前に伸ばした武器も、記録はそのまま残して上限までとして扱う
-function weaponRange(it) { return Math.min(it.range, RANGE_MAX); }
+// 実際に攻撃が届く範囲の上限（敵が消える距離と同じ）。画面に出す数値は、これを超えても伸び続ける
+const RANGE_MAX = 750;
+function weaponReach(it) { return Math.min(it.range, RANGE_MAX); }
 function synthRangeGain(base, mat) {
   const r = WEAPON_BASES[base.base].range * (1 + 0.02 * (base.tier - 1));
   const own = Math.max(0, r - SYNTH_RANGE_BASE) * 0.03;
-  if (WEAPON_BASES[base.base].proj) return own * SYNTH_RANGE_PROJ * clamp((RANGE_MAX - base.range) / (RANGE_MAX - r), 0, 1);
+  if (WEAPON_BASES[base.base].proj) {
+    const slow = clamp((SYNTH_RANGE_SOFT - base.range) / (SYNTH_RANGE_SOFT - r), 0, 1);
+    return Math.max(own * SYNTH_RANGE_PROJ * slow, 0.02 * Math.max(1, base.tier - SYNTH_RANGE_MAT_TIER));
+  }
   if (own > 0 || !mat || !WEAPON_BASES[mat.base].proj) return own;
   return 0.02 * Math.max(0, mat.tier - SYNTH_RANGE_MAT_TIER);
 }

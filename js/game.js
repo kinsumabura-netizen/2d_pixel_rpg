@@ -36,7 +36,7 @@ function computeStats(eq) {
     def: a ? a.def : 0,
     speed: BASE_SPEED * (a ? a.spd : 1),
     atk: w ? w.atk : FIST.atk,
-    range: w ? weaponRange(w) : FIST.range,
+    range: w ? weaponReach(w) : FIST.range,
     aspd: w ? w.speed : FIST.speed,
     proj: w ? (WEAPON_BASES[w.base].proj || null) : null,
     view: VIEW_RANGE + itemEgoVal(a, 'vision'),
