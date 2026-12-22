@@ -552,7 +552,7 @@ function renderEquip() {
   const spdPct = Math.round(st.speed / BASE_SPEED * 10000) / 100;
   $('#stats').innerHTML = [
     ['最大HP', st.maxHp], ['防御力', round1(st.def)], ['移動速度', spdPct + '%'],
-    ['攻撃力', round1(st.atk)], ['攻撃範囲', round1(st.range)], ['攻撃速度', st.aspd + '回/秒'], ['視界', st.view],
+    ['攻撃力', round1(st.atk)], ['攻撃範囲', round1(st.range)], ['攻撃速度', st.aspd + '回/秒'], ['視界', round1(st.view)],
   ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join('');
 
   const box = $('#equip-slots');
