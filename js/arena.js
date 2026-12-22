@@ -178,11 +178,15 @@ function finishArena() {
       : '<span class="muted">トドメを刺せず、成長しませんでした</span>');
     if (canEvolve(pt)) html += ' <span class="gold">（進化できます！）</span>';
   }
+  // 連続出撃がONなら、次の試合も自動で始める（「退場する」で自分から戻った時は続けない）
+  const again = S.autoSortie && r !== 'leave' && canEnterArena();
+  if (again) html += '<br><small class="muted">連続出撃がONのため、次の試合を自動で始めます（城の中を操作すると止まります）。</small>';
   S.message = { type: A.newBest ? 'good' : 'info', html };
   saveGame();
   G = null;
   hideOverlay();
   showCastle();
+  if (again) startAutoSortieCountdown(true);
 }
 
 // アリーナの床（円形の闘技場）。城の外の地形の代わりに描く

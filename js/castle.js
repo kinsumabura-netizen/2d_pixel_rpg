@@ -764,12 +764,13 @@ function renderFilter() {
   box.innerHTML = '';
   const tiers = [['0', 'しない']];
   // 値は「このティア未満を売る」だが、表示はゲーム中の装備名の頭（粗末な・丈夫な…）で「〜以下を売却」と見せる
-  for (let t = 2; t <= 10; t++) tiers.push([String(t), `${tierPrefixText(t - 1)}以下を売却`]);
+  for (let t = 2; t <= TIER_PREFIX.length; t++) tiers.push([String(t), `${tierPrefixText(t - 1)}以下を売却`]);
+  tiers.push([String(TIER_PREFIX.length + 1), 'すべて売却']);
   const row = el('div', 'filter-row');
   row.append(el('span', '', '装備の自動売却：'),
     plainSelect(tiers, String(f.minTier), v => { f.minTier = +v; saveGame(); }));
   box.appendChild(row);
-  box.appendChild(el('p', 'hint', `選んだ名前以下の武器・防具は、拾った時にその場で売却してお金に換えます（お金は帰還すると持ち帰れます）。強さの順は${TIER_PREFIX.slice(0, 10).map(stripNo).join('→')}です（武器・防具共通）。売却した装備は条件「拾った装備」に数えません。遺失物は売却しません。道具は「拾った装備」に数えません。`));
+  box.appendChild(el('p', 'hint', `選んだ名前以下の武器・防具は、拾った時にその場で売却してお金に換えます（お金は帰還すると持ち帰れます）。強さの順は${TIER_PREFIX.map(stripNo).join('→')}です（武器・防具共通）。売却した装備は条件「拾った装備」に数えません。遺失物は売却しません。道具は「拾った装備」に数えません。`));
 
   if (!knowsTaming()) return;
   box.appendChild(el('h3', '', '仲間にするペット'));
@@ -1366,14 +1367,15 @@ function setupAutoToggles() {
 }
 
 // 連続出撃：帰還後しばらく城の画面を見せ、出撃ボタンのゲージが溜まりきったら自動で出撃する
+// arena が true の時は、ペットアリーナの試合が終わった後で、溜まりきったら次の試合を自動で始める
 const AUTO_SORTIE_SEC = 10;
 let autoSortieTimer = null;
 
-function startAutoSortieCountdown() {
+function startAutoSortieCountdown(arena = false) {
   cancelAutoSortie();
   const btn = $('#sortie');
   btn.classList.add('charging');
-  btn.textContent = '城の外へ出撃する（自動）';
+  btn.textContent = arena ? 'ペットアリーナの次の試合へ（自動）' : '城の外へ出撃する（自動）';
   let elapsed = 0, last = performance.now();
   const tick = () => {
     const now = performance.now(), dt = (now - last) / 1000;
@@ -1382,7 +1384,11 @@ function startAutoSortieCountdown() {
     if (confirmOpen || !$('#report-modal').classList.contains('hidden')) return; // 確認や原因の表示中は溜めない
     elapsed += dt;
     btn.style.setProperty('--charge', `${Math.min(100, elapsed / AUTO_SORTIE_SEC * 100)}%`);
-    if (elapsed >= AUTO_SORTIE_SEC) { cancelAutoSortie(); startSortie(); }
+    if (elapsed >= AUTO_SORTIE_SEC) {
+      cancelAutoSortie();
+      if (!arena) startSortie();
+      else if (canEnterArena()) startArena();
+    }
   };
   autoSortieTimer = setInterval(tick, 100);
   tick();
