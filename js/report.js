@@ -77,7 +77,7 @@ function enemyAdvice(c) {
     const atkIdx = R.findIndex(r => r.act === 'attack' && r.cond.startsWith('inrange'));
     const homeIdx = R.findIndex(r => r.act === 'castle' && r.cond === 'always');
     adv.push(`${fast.enemy}の移動速度（${fast.eSpeed}）は勇者（${Math.round(runSpeed)}）より速く、城へ帰る途中で追いつかれていました。` +
-      (st.flee ? '逃げ足の防具でも振り切れない速さです。' : '布の服・ローブなど移動速度の高い防具や、能力「逃げ足」の付いた防具なら逃げ切りやすくなります。') +
+      (st.flee ? '逃げ足の防具でも振り切れない速さです。' : '布の服・ローブなど移動速度の高い防具や、「逃げ足」の付いた防具なら逃げ切りやすくなります。') +
       (atkIdx < 0 || (homeIdx >= 0 && atkIdx > homeIdx)
         ? '逃げ切れない相手には、帰城のタスクの上の方に「攻撃範囲内に敵 → ターゲットを攻撃」を入れて、追いつかれたら反撃させましょう。'
         : ''));
