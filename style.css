@@ -436,6 +436,10 @@ button.sell { background: #6b5320; box-shadow: inset -2px -2px 0 #4a3914, inset 
 #hud-log div:last-child { color: #ffd86b; }
 
 #hud-controls { right: 10px; bottom: 10px; display: flex; gap: 4px; }
+/* 音の設定 */
+.sound-set { display: flex; align-items: center; gap: 8px; }
+#sound-vol { width: 110px; accent-color: #ffd86b; }
+#hud-sound.off { color: #7a7090; text-decoration: line-through; }
 #hud-controls button.on { background: #ffd86b; color: #1b1b2f; box-shadow: none; }
 /* 早送りの記号は字間を詰めて1つの記号に見せる */
 #hud-controls .speed-btn { min-width: 40px; font-size: 16px; line-height: 1; letter-spacing: -1px; font-weight: bold; }
@@ -474,6 +478,8 @@ button.sell { background: #6b5320; box-shadow: inset -2px -2px 0 #4a3914, inset 
   #hud-status { width: 200px; }
   #minimap { width: 120px; height: 120px; }
   #hud-taskbar { display: block; left: 10px; right: 10px; bottom: 68px; }
+  #hud-controls button { padding-left: 5px; padding-right: 5px; min-width: 30px; white-space: nowrap; }
+  #hud-controls .speed-btn { min-width: 34px; }
   #hud-rules { display: none; left: 10px; right: 10px; top: auto; bottom: 130px; width: auto; max-height: 50vh; }
   #hud.rules-open #hud-rules { display: block; }
   #hud.rules-open #hud-log { display: none; }
@@ -490,6 +496,10 @@ button.sell { background: #6b5320; box-shadow: inset -2px -2px 0 #4a3914, inset 
 .goal b { background: #ffd86b; color: #1b1b2f; padding: 0 6px; font-size: 12px; }
 .goal span { color: #ffe9a8; font-size: 15px; }
 .goal small { flex-basis: 100%; color: #c9c0aa; font-size: 12px; }
+.goal.warn { background: #5a1420; border-color: #ff5a5a; }
+.goal.warn b { background: #ff5a5a; color: #fff; }
+.goal.warn span { color: #ffd0d0; }
+.goal.warn small { color: #f0b8b8; }
 
 /* 連続出撃・自動合成のON/OFF（画面下） */
 .castle-footer { flex-wrap: wrap; gap: 10px 16px; }
@@ -561,3 +571,9 @@ button.big.charging {
 /* スマホではアリーナの円を広く見せるため、ログを隠す（ウェーブの始まり・突破は円の中に文字で出る） */
 @media (max-width: 759px) { #hud.arena #hud-log { display: none; } }
 .arena-entry { margin: 4px 0 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; }
+/* 幅の狭いスマホで、画面下の操作ボタンがはみ出さないようにする */
+@media (max-width: 385px) {
+  #hud-controls { gap: 2px; }
+  #hud-controls button { padding-left: 2px; padding-right: 2px; min-width: 28px; font-size: 12px; }
+  #hud-controls .speed-btn { min-width: 30px; font-size: 14px; }
+}

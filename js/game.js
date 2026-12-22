@@ -65,7 +65,12 @@ function calcDmg(atk, def) {
 }
 
 // ---------- 出撃と帰還 ----------
-function startSortie() { buildSortie(null); }
+function startSortie() {
+  const filled = S.autoSortie ? autoEquipEmpty() : []; // 倒れた後など、装備が無いまま出撃しないように
+  buildSortie(null);
+  playSfx('depart');
+  for (const it of filled) addLog(`${itemDisplayName(it)}を自動で装備した`);
+}
 
 // ページを閉じた時の出撃の続きから再開する（敵と地面のアイテムは作り直す）
 function resumeSortie(snap) { buildSortie(snap); }
@@ -77,7 +82,7 @@ function sortieSnapshot() {
   return {
     v: SORTIE_SNAP_V, x: p.x, y: p.y, hp: p.hp, status: G.status,
     bag: G.bag, gold: G.gold, kills: G.kills, maxLv: G.maxLv, pattern: G.pattern, left: G.left,
-    pileTaken: G.pileTaken, revived: !!G.revived, tamed: G.tamed, autoSold: G.autoSold, bossDown: G.bossDown, slotUp: G.slotUp || 0, time: G.time, weak: G.weak, abyss: !!G.abyss,
+    pileTaken: G.pileTaken, revived: !!G.revived, tamed: G.tamed, autoSold: G.autoSold, bossDown: G.bossDown, slotUp: G.slotUp || 0, time: G.time, weak: G.weak, recovered: G.recovered, abyss: !!G.abyss,
     pets: G.pets.map(pt => ({ x: pt.x, y: pt.y, hp: pt.hp, dead: pt.dead })),
   };
 }
@@ -122,7 +127,7 @@ function buildSortie(snap) {
     left: false, pattern: 'A', activeRule: -1, target: null, time: 0,
     spawnT: 0, zoneT: 0, zoneLv: 1, maxLv: 1, kills: 0, saveT: 3, hudT: 0,
     hudDirty: true, logDirty: true, ending: null,
-    gold: 0, status: newStatus(), tickT: 1, regenT: 3, pileTaken: false, revived: false, roam: null, tamed: [], autoSold: 0,
+    gold: 0, status: newStatus(), tickT: 1, regenT: 3, pileTaken: false, recovered: [], revived: false, roam: null, tamed: [], autoSold: 0,
     hits: [], lastHit: null, poisoner: null, deathReport: null,
     env: infoAt(sx, sy), curSpeed: st.speed, speedMul: 1,
     bossDown: {}, // この出撃で倒したボス（城に戻ると復活する）
@@ -131,15 +136,15 @@ function buildSortie(snap) {
     Object.assign(G, {
       bag: snap.bag, gold: snap.gold, kills: snap.kills, maxLv: snap.maxLv, pattern: snap.pattern, left: snap.left,
       pileTaken: snap.pileTaken, revived: !!snap.revived, tamed: snap.tamed, autoSold: snap.autoSold, bossDown: snap.bossDown, time: snap.time,
-      status: Object.assign(newStatus(), snap.status), zoneLv: G.env.lv, weak: !!snap.weak,
+      status: Object.assign(newStatus(), snap.status), zoneLv: G.env.lv, weak: !!snap.weak, recovered: snap.recovered || [],
     });
     if (snap.slotUp) G.slotUp = snap.slotUp;
     if (snap.abyss) G.abyss = true;
   }
-  if (S.pile) G.items.push({ isItem: true, pile: true, x: S.pile.x, y: S.pile.y, bob: 0, _d: 0 });
+  for (const l of S.piles) G.items.push({ isItem: true, pile: l, x: l.x, y: l.y, bob: 0, _d: 0 });
   // 序盤で倒れて落とした遺失物がある間は、この出撃中ずっと序盤のエリアに弱い敵しか現れない（拾った後も持ち帰るまで続く）。
   // 取り戻しやすくするための手加減なので、プレイヤーには知らせない
-  if (!snap) G.weak = !!(S.pile && S.pile.weak);
+  if (!snap) G.weak = S.piles.some(l => l.weak);
   G.pets = S.pets.map((sp, i) => {
     const ps = snap && snap.pets && snap.pets[i];
     const pt = spawnPet(sp, ps ? ps.x : G.player.x - 14 - i * 10, ps ? ps.y : G.player.y + (i % 2 ? 6 : 0));
@@ -170,6 +175,7 @@ function buildSortie(snap) {
 function endSortie(reason) {
   if (G.ending) return;
   G.ending = { reason, t: 0 };
+  playSfx(reason === 'death' || reason === 'giveup' ? 'death' : 'home');
   G.deathX = G.player.x;
   G.deathY = G.player.y;
   const text = { return: '城に帰還した！', scroll: '帰還の巻物で城へ戻った！', death: '力尽きた…', giveup: 'あきらめて城へ戻る…' }[reason];
@@ -182,6 +188,8 @@ function finishSortie() {
   let type;
   let synthShort = 0;
   let upgrades = [];
+  let filled = [];
+  let reclaimed = [];
   if (r === 'return' || r === 'scroll') {
     type = 'good';
     S.stats.returns++;
@@ -196,27 +204,45 @@ function finishSortie() {
       ? `<br>持ち帰ったアイテム：${G.bag.map(it => `<span class="t${it.tier || 0}">${escapeHtml(itemDisplayName(it))}</span>`).join('、')}`
       : '<br>持ち帰ったアイテムはありません。';
     if (equipped.length) html += `<br>道具欄に入れた道具：${escapeHtml(equipped.join('、'))}`;
+    if (S.autoSortie) {
+      filled = autoEquipEmpty();
+      for (const it of filled) html += `<br>自動で装備：<span class="t${it.tier}">${escapeHtml(itemDisplayName(it))}</span>`;
+    }
+    const recovered = G.bag.filter(it => G.recovered.includes(it.uid));
+    if (S.autoSortie || S.autoSynth) {
+      reclaimed = reclaimGear(recovered);
+      for (const c of reclaimed) html += `<br>取り戻した装備に持ち替え：${escapeHtml(itemDisplayName(c.from))} → <span class="t${c.to.tier}">${escapeHtml(itemDisplayName(c.to))}</span>（前の装備は所持品へ）`;
+    }
     if (S.autoSynth && S.autoSortie) {
-      upgrades = autoUpgrade(G.bag);
+      upgrades = autoUpgrade(G.bag, [...filled, ...reclaimed.map(c => c.to)]);
       for (const c of upgrades) html += `<br>装備を持ち替え：${escapeHtml(itemDisplayName(c.from))} → <span class="t${c.to.tier}">${escapeHtml(itemDisplayName(c.to))}</span>（前の装備はロックして倉庫へ）`;
     }
     if (S.autoSynth) {
-      const res = autoSynth(G.bag);
+      const res = autoSynth(G.bag, recovered);
       for (const d of res.done) html += `<br>自動合成：<span class="t${d.base.tier}">${escapeHtml(itemDisplayName(d.base))}</span>（素材${d.n}個）`;
       synthShort = res.short;
+      if (res.done.length) playSfx('synth');
     }
   } else {
     type = 'bad';
-    const dropped = applyDeath(G.deathX, G.deathY);
+    const recovered = G.bag.filter(it => G.recovered.includes(it.uid));
+    const lost = G.bag.length - recovered.length;
+    const dropped = applyDeath(G.deathX, G.deathY, recovered);
     html = escapeHtml(r === 'giveup' ? 'あきらめて城に戻りました（倒れた扱い）。' : '力尽きて倒れてしまいました…');
-    if (dropped.length) html += '<br>装備していたアイテムは倒れた場所に落としました。回収しに行きましょう。';
-    if (G.bag.length) html += `<br>拾ったアイテム${G.bag.length}個は失われました。`;
+    if (dropped.length) html += `<br>装備していたアイテム${recovered.length ? 'と、回収した遺失物' : ''}は倒れた場所に落としました。回収しに行きましょう。`;
+    if (lost) html += `<br>拾ったアイテム${lost}個は失われました。`;
     if (G.gold) html += `<br>手に入れたお金${G.gold}ゴールドは失われました。`;
     if (G.deathReport) {
       S.lastDeath = G.deathReport;
       html += '<br><button class="report-btn" data-report>倒れた原因とアドバイスを聞く</button>';
     }
-    if (S.autoSortie) html += '<br>倒れたため、連続出撃はこの回だけ止めました。装備を整えてから出撃しましょう。';
+    if (S.autoSortie) {
+      // 素手のまま出撃しないように、所持品の装備を身につけてから連続出撃をOFFにする
+      filled = autoEquipEmpty();
+      for (const it of filled) html += `<br>自動で装備：<span class="t${it.tier}">${escapeHtml(itemDisplayName(it))}</span>`;
+      S.autoSortie = false;
+      html += '<br>倒れたため、連続出撃をOFFにしました。装備を整えてから出撃しましょう。';
+    }
   }
   if (G.slotUp) html += `<br><span class="pet-line">連れ歩けるペットの枠が増えました（${G.slotUp}匹まで）</span>`;
   if (G.tamed.length) html += `<br>仲間になったペット：<span class="pet-line">${G.tamed.map(escapeHtml).join('、')}</span>`;
@@ -244,11 +270,14 @@ function finishSortie() {
   G = null;
   hideOverlay();
   showCastle();
+  for (const it of filled) showToast(`${it.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(it)}」を自動で装備しました`, 'good', 4000);
+  for (const c of reclaimed) showToast(`取り戻した${c.to.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(c.to)}」に持ち替えました`, 'good', 4000);
   for (const c of upgrades) {
     showToast(`より強い${c.to.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(c.to)}」に持ち替えました（前の装備は倉庫へ）`, 'good', 4000);
   }
   if (synthShort) showToast(`お金が足りず、拾った装備${synthShort}個を自動合成できませんでした`, 'bad', 4000);
   if (type === 'good' && S.autoSortie) startAutoSortieCountdown();
+  if (type === 'good') showGearTip();
 }
 
 // ---------- 出現 ----------
@@ -322,6 +351,7 @@ function updateBosses() {
     if (e.d.special) e.spT = rand(e.d.special.every[0], e.d.special.every[1]);
     G.enemies.push(e);
     addLog(`${l.name}の祭壇に${e.d.name}が待ち構えている…`);
+    playSfx('boss');
   }
 }
 
@@ -343,11 +373,13 @@ function updateBossSpecial(e, dt) {
   e.spT = rand(sp.every[0], sp.every[1]);
   addText(e.x, e.y - 12 * e.d.scale - 10, `${sp.name}の構え！`, '#ff5a5a');
   addLog(`${e.d.name}が${sp.name}の構えをとった！`);
+  playSfx('charge');
   return true;
 }
 
 function fireBossSpecial(e) {
   const sp = e.d.special, p = G.player, st = G.st;
+  playSfx('wave');
   G.fx.push({ type: 'wave', x: e.x, y: e.y - 6, r: sp.radius, t: 0, dur: 0.6 });
   if (wdist(e.x, e.y, p.x, p.y) <= sp.radius + PLAYER_R) {
     let dmg;
@@ -379,6 +411,7 @@ const BOSS_DROP_MIN_EGOS = 2;
 function gainTrophy(id, at, dy = 0) {
   if (!earnTrophy(id)) return;
   const t = TROPHIES.find(x => x.id === id);
+  playSfx('trophy');
   if (G) {
     addLog(`トロフィー「${t.name}」を獲得した！（${t.desc}）`);
     if (at) addText(at.x, at.y - 50 - dy, `トロフィー「${t.name}」獲得！`, '#ffd23f');
@@ -389,6 +422,7 @@ function gainTrophy(id, at, dy = 0) {
 
 function bossDefeated(e) {
   G.bossDown[e.d.boss] = true;
+  playSfx('bossDown');
   addLog(`${e.d.name}を討ち倒した！（城に戻ると復活します）`);
   if (!S.bossFirst[e.d.boss]) {
     // 初めて倒したボスごとに、連れ歩けるペットの枠が1つ増える
@@ -478,7 +512,7 @@ function updatePlayer(dt) {
   const visited = new Set([G.pattern]);
   for (let i = 0; i < S.patterns[G.pattern].length; i++) {
     const rule = S.patterns[G.pattern][i];
-    if (ruleIssue(rule, S.equip, G.pileTaken, G.pattern)) continue;
+    if (ruleIssue(rule, S.equip, G.pattern)) continue;
     const c = evalCond(rule.cond);
     if (!c) continue;
     if (rule.act.startsWith('pat_')) {
@@ -564,7 +598,8 @@ function doAction(act, target, dt) {
     return true;
   }
   if (act === 'pile') {
-    const pile = G.items.find(it => it.pile && !it.taken);
+    // 何か所もある時は、一番近い遺失物へ向かう
+    const pile = G.items.filter(it => it.pile && !it.taken).sort((a, b) => a._d - b._d)[0];
     if (!pile) return false;
     G.target = pile;
     moveToward(pile.x, pile.y, dt, 0);
@@ -762,6 +797,7 @@ function hitEnemy(e) {
   if (tr.magic) dmg = Math.round(dmg * traitVal('magic', tr.magic));
   const crit = tr.crit && Math.random() < traitVal('crit', tr.crit);
   if (crit) dmg *= 2;
+  playSfx(crit ? 'crit' : st.proj ? 'shot' : 'slash');
   if (st.giant && (e.d.boss || e.lv >= GIANT_LV)) dmg = Math.round(dmg * (1 + st.giant));
   damageEnemy(e, dmg, crit);
   if (e.dead) return;
@@ -805,6 +841,7 @@ function damageEnemy(e, dmg, crit, color) {
   if (e.hp <= 0 && !e.dead) {
     e.dead = true;
     G.kills++;
+    playSfx('kill');
     markDefeated(e.idx);
     const gold = Math.max(1, Math.round(3 * Math.pow(1.45, e.lv - 1) * rand(0.8, 1.2) * (e.d.boss ? 40 : 1)));
     G.gold += gold;
@@ -848,6 +885,7 @@ function transformBoss(e) {
   G.fx.push({ type: 'wave', x: e.x, y: e.y - 6, r: 60, t: 0, dur: 0.8 });
   addText(e.x, e.y - 12 * e.d.scale - 10, '真の姿を現した！', '#ff5a5a');
   addLog(`${ENEMY_DEFS[idx].name}が現れた！ HPが全快した`);
+  playSfx('boss');
 }
 
 // ---------- ペット ----------
@@ -906,6 +944,7 @@ function tameEnemy(e, idx = e.idx) {
   const pet = makePet(idx);
   const name = ENEMY_DEFS[idx].name;
   G.tamed.push(pet.name);
+  playSfx('tame');
   gainTrophy('tame', e, 12);
   G.fx.push({ type: 'revive', x: e.x, y: e.y - 5, t: 0, dur: 0.8 });
   if (S.pets.length < petSlots()) {
@@ -1115,6 +1154,7 @@ function enemyAttack(e) {
   const effect = atk ? atk.effect || null : e.d.effect || null;
   const label = `${e.d.name}（Lv${e.lv}）の${atk ? atk.name : ATTACK_NAMES[e.d.name] || '攻撃'}`;
   const curRule = S.patterns[G.pattern][G.activeRule];
+  playSfx('hurt');
   recordHit(label, dmg, 'enemy', {
     lv: e.lv, effect, enemy: e.d.name, eRange: e.d.range, eSpeed: e.d.speed,
     retreating: G.pattern === 'R' || (!!curRule && curRule.act === 'castle'),
@@ -1214,6 +1254,7 @@ function useTool(n) {
   if (def.use === 'potion') {
     const amount = Math.round(st.maxHp * def.amount);
     const before = p.hp;
+    playSfx('heal');
     p.hp = Math.min(st.maxHp, p.hp + amount);
     G.status = newStatus();
     G.hudDirty = true;
@@ -1236,6 +1277,7 @@ function handleZeroHp() {
       p.hp = G.st.maxHp;
       G.fx.push({ type: 'revive', x: p.x, y: p.y - 5, t: 0, dur: 0.8 });
       addText(p.x, p.y - 22, '復活！', '#ffd23f');
+      playSfx('revive');
       addLog(`${t.name}が発動！ HP全快で復活した`);
       return;
     }
@@ -1258,12 +1300,14 @@ function bagGearCount() { return G.bag.filter(it => it.kind !== 'tool').length; 
 function pickup(it) {
   it.taken = true;
   if (it.pile) {
-    const items = S.pile ? S.pile.items : [];
+    const items = it.pile.items;
     G.bag.push(...items);
-    S.pile = null;
+    G.recovered.push(...items.map(x => x.uid));
+    S.piles = S.piles.filter(l => l !== it.pile);
     G.pileTaken = true;
     addLog(`遺失物を回収した（${items.length}個）`);
     addText(it.x, it.y - 12, '遺失物を回収！', '#ffd23f');
+    playSfx('rare');
   } else if (it.item.kind === 'tool' && TOOL_DEFS[it.item.base].max && ownedToolCount(it.item.base) + it.item.count > TOOL_DEFS[it.item.base].max) {
     // 上限まで持っている道具は、入りきらない分をその場で売却する
     const d = TOOL_DEFS[it.item.base];
@@ -1273,16 +1317,22 @@ function pickup(it) {
     const price = over * d.price;
     G.gold += price;
     addLog(`${d.name}は${d.max}個までしか持てないため、${over}個を売却した（+${price}ゴールド）`);
+    playSfx('coin');
     addText(it.x, it.y - 12, `売却 +${price}ゴールド`, '#ffd23f');
   } else if (autoSells(it.item)) {
     const price = sellPrice(it.item);
     G.gold += price;
     G.autoSold++;
     addLog(`${itemDisplayName(it.item)}を拾って自動売却した（+${price}ゴールド）`);
+    playSfx('coin');
     addText(it.x, it.y - 12, `売却 +${price}ゴールド`, '#ffd23f');
   } else {
     G.bag.push(it.item);
     addLog(`${itemDisplayName(it.item)}を拾った`);
+    // エゴ付き・オリハルコン以上・キーアイテムは、特別な音で知らせる
+    playSfx(isKeyItem(it.item) || (it.item.kind !== 'tool' && (hasRandomEgo(it.item) || it.item.tier >= 10)) ? 'rare' : 'pickup');
+    // キーアイテムを手に入れた時も「遺失物を拾った」を満たした扱いにする（ボスを倒したら持ち帰れるように）
+    if (it.item.kind === 'tool' && TOOL_DEFS[it.item.base].use === 'key') G.pileTaken = true;
     itemTrophies(it.item, id => gainTrophy(id, it));
     addText(it.x, it.y - 12, it.item.name, it.item.tier ? TIER_COLORS[it.item.tier - 1] : '#ffffff');
   }
@@ -1797,7 +1847,9 @@ function renderOverlayText(scr, visible) {
 
   if (G.arena) return;
   drawEdgeArrow(ctx, scr, CASTLE_X, CASTLE_Y, '城', '#ffffff');
-  if (S.pile) drawEdgeArrow(ctx, scr, S.pile.x, S.pile.y, '遺失物', '#ffd23f');
+  // 遺失物が何か所もある時は、一番近いものだけを矢印で示す（すべての場所はミニマップに出る）
+  const pile = [...S.piles].sort((a, b) => wdist(G.player.x, G.player.y, a.x, a.y) - wdist(G.player.x, G.player.y, b.x, b.y))[0];
+  if (pile) drawEdgeArrow(ctx, scr, pile.x, pile.y, '遺失物', '#ffd23f');
 }
 
 function drawEdgeArrow(ctx, scr, x, y, label, color) {
@@ -1874,9 +1926,9 @@ function updateHud() {
   const mm = mmctx;
   mm.drawImage(getMinimapBase(), 0, 0);
   const k = MINIMAP_SIZE / WORLD;
-  if (S.pile && Math.sin(G.time * 6) > -0.3) {
-    mm.fillStyle = OUTLINE; mm.fillRect(S.pile.x * k - 4, S.pile.y * k - 4, 8, 8);
-    mm.fillStyle = '#ffd23f'; mm.fillRect(S.pile.x * k - 3, S.pile.y * k - 3, 6, 6);
+  for (const l of Math.sin(G.time * 6) > -0.3 ? S.piles : []) {
+    mm.fillStyle = OUTLINE; mm.fillRect(l.x * k - 4, l.y * k - 4, 8, 8);
+    mm.fillStyle = '#ffd23f'; mm.fillRect(l.x * k - 3, l.y * k - 3, 6, 6);
   }
   mm.strokeStyle = 'rgba(255,255,255,0.6)';
   mm.strokeRect(p.x * k - VW * k / 2, p.y * k - VH * k / 2, VW * k, VH * k);
@@ -1890,7 +1942,7 @@ function updateHud() {
     const patTabs = `<div class="hr-pats">${PATTERN_KEYS.map(k =>
       `<span class="hr-pat${k === G.pattern ? ' on' : ''}">${patternShort(k)}</span>`).join('')}</div>`;
     $('#hud-rules').innerHTML = patTabs + list.map((r, i) => {
-      const issue = ruleIssue(r, S.equip, G.pileTaken, G.pattern);
+      const issue = ruleIssue(r, S.equip, G.pattern);
       const cls = ['hr'];
       if (i === G.activeRule) cls.push('active');
       if (issue) cls.push('invalid');
@@ -1910,7 +1962,7 @@ function updateHud() {
     $('#tb-chips').innerHTML = `<span class="tb-pat">${patternShort(G.pattern)}</span>` + list.map((r, i) => {
       const cls = ['tb-chip'];
       if (i === G.activeRule) cls.push('active');
-      if (ruleIssue(r, S.equip, G.pileTaken, G.pattern)) cls.push('invalid');
+      if (ruleIssue(r, S.equip, G.pattern)) cls.push('invalid');
       return `<span class="${cls.join(' ')}">${i + 1}</span>`;
     }).join('');
     const chips = $('#tb-chips'), chip = chips.querySelector('.tb-chip.active');

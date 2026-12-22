@@ -46,6 +46,42 @@ function showInvGuide() {
   panel.before(tip);
 }
 
+// 「所持品」と「フィルタ」のパネルを開いて印を付ける
+function openGearPanels() {
+  cancelAutoSortie(); // 整理している間に出撃しないように、この回の自動出撃は止める
+  for (const id of ['inv-panel', 'filter-panel']) {
+    const panel = $('#' + id);
+    panelFolders[id](false);
+    panel.classList.add('guide-mark');
+    panel.addEventListener('pointerdown', () => panel.classList.remove('guide-mark'), { once: true });
+  }
+  saveFoldState();
+  $('#inv-panel').scrollIntoView({ block: 'start' });
+}
+
+// 所持品がこの数を超えている間は、画面の上に赤く表示して整理を促す
+const INV_WARN_COUNT = 100;
+function renderInvWarn() {
+  const box = $('#inv-warn'), n = S.inv.length;
+  box.classList.toggle('hidden', n <= INV_WARN_COUNT);
+  if (n <= INV_WARN_COUNT) return;
+  box.innerHTML = `<b>所持品が多すぎます</b><span>${n}個溜まっています。いらない装備を売りましょう。</span><button class="sub-btn">所持品とフィルタを開く</button>`
+    + '<small>今ある装備は「所持品」の「まとめて売却」で一度に売れます。「フィルタ」の「装備の自動売却」を設定すると、弱い装備は拾った時に自動で売却されます。</small>';
+  box.querySelector('button').onclick = openGearPanels;
+}
+
+// 所持品に装備が溜まってきたら一度だけ、まとめて売却とフィルタ（自動売却）を教える
+const GEAR_TIP_COUNT = 20;
+function showGearTip() {
+  const n = S.inv.filter(it => it.kind !== 'tool' && !it.locked).length;
+  if (S.gearTipDone || n < GEAR_TIP_COUNT) return;
+  S.gearTipDone = true;
+  saveGame();
+  gameConfirm(`所持品に装備が${n}個溜まっています。\n\n`
+    + '【今ある装備】「所持品」の「まとめて売却」で、いらない装備を一度に売れます。残したい装備は、先に「ロック」しておくと安心です。\n\n'
+    + '【これから拾う装備】「フィルタ」の「装備の自動売却」を設定すると、弱い装備は拾った時に自動で売却されます。', openGearPanels, { okLabel: '所持品とフィルタを開く', cancelLabel: 'あとで' });
+}
+
 function hideInvGuide() {
   $('#inv-panel').classList.remove('guide-mark');
   const tip = $('#inv-guide');
@@ -54,6 +90,7 @@ function hideInvGuide() {
 
 function renderCastle() {
   renderGoal();
+  renderInvWarn();
   renderAutoToggles();
   renderMessage();
   renderRecords();
@@ -331,7 +368,7 @@ function renderRules() {
   const list = S.patterns[pat];
   if (!list.length) box.appendChild(el('div', 'muted', 'タスクがありません。「＋ タスクを追加」で追加してください。'));
   list.forEach((r, i) => {
-    const issue = ruleIssue(r, S.equip, false, pat);
+    const issue = ruleIssue(r, S.equip, pat);
     const row = el('div', 'rule' + (r.off ? ' off' : issue ? ' invalid' : ''));
     const main = el('div', 'rule-main');
     main.appendChild(el('span', 'num', String(i + 1)));
@@ -478,6 +515,7 @@ function lockBtn(it) {
 function commitItems() {
   saveGame();
   renderGoal();
+  renderInvWarn();
   renderRecords();
   renderEquip();
   renderSynth();
@@ -534,13 +572,16 @@ function renderEquip() {
   });
 
   const pile = $('#pile-info');
-  if (S.pile) {
-    const dx = wdelta(CASTLE_X, S.pile.x), dy = wdelta(CASTLE_Y, S.pile.y);
-    const steps = Math.round(Math.hypot(dx, dy) / TILE);
-    const info = infoAt(S.pile.x, S.pile.y);
+  if (S.piles.length) {
+    const row = l => {
+      const dx = wdelta(CASTLE_X, l.x), dy = wdelta(CASTLE_Y, l.y);
+      const steps = Math.round(Math.hypot(dx, dy) / TILE);
+      const info = infoAt(l.x, l.y);
+      return `<b>遺失物あり</b>：城から${dirName(dx, dy)}へ約${steps}歩（Lv${info.lv} ${BIOMES[info.biome].name}）<br>`
+        + `<small>${l.items.map(itemNameHtml).join('、')}</small>`;
+    };
     pile.className = 'pile';
-    pile.innerHTML = `<img src="${iconUrl('bag')}" alt=""><div><b>遺失物あり</b>：城から${dirName(dx, dy)}へ約${steps}歩（Lv${info.lv} ${BIOMES[info.biome].name}）<br>` +
-      `<small>${S.pile.items.map(itemNameHtml).join('、')}</small><br><small class="muted">※次に倒れると、この遺失物は新しいものに置き換わります</small></div>`;
+    pile.innerHTML = `<img src="${iconUrl('bag')}" alt=""><div>${S.piles.map(row).join('<br>')}</div>`;
   } else {
     pile.className = 'hidden';
     pile.innerHTML = '';
@@ -588,6 +629,7 @@ function evolveBtn(pet) {
     if (!canEvolve(pet)) return;
     const from = pet.name;
     evolvePet(pet);
+    playSfx('revive');
     showToast(`${from}が「${pet.name}」に進化しました！`, 'good', 4500);
     commitItems();
   }, { okLabel: '進化する' });
@@ -928,6 +970,7 @@ function doSynth(base, mats, cost) {
     S.gold -= cost;
     for (const m of mats) S.inv.splice(S.inv.indexOf(m), 1);
     synthMatSel.clear();
+    playSfx('synth');
     gainTrophy('synth');
     commitItems();
   };
@@ -988,6 +1031,7 @@ function sellItem(it, n, list = S.inv) {
       if (list.indexOf(it) < 0 || it.locked) return;
       takeFromList(list, it, Math.min(n, it.count));
       S.gold += total;
+      playSfx('coin');
       commitItems();
     };
     if (n > 1) gameConfirm(`${it.name}を${n}個、${total}ゴールドで売却しますか？`, sell, { okLabel: '売却する' });
@@ -999,6 +1043,7 @@ function sellItem(it, n, list = S.inv) {
       list.splice(list.indexOf(it), 1);
       if (synthBaseUid === it.uid) synthBaseUid = null;
       S.gold += price;
+      playSfx('coin');
       commitItems();
     }, { okLabel: '売却する' });
   }
@@ -1103,6 +1148,7 @@ function sellSelected(b) {
       if (synthBaseUid === it.uid) synthBaseUid = null;
     }
     b.sel.clear();
+    playSfx('coin');
     if (!list.some(it => !it.locked)) b.on = false;
     commitItems();
   }, { okLabel: '売却する' });
@@ -1200,6 +1246,7 @@ function buyTool(base, price, n) {
   n = Math.min(n, buyRoom(base), Math.floor(S.gold / price));
   if (n <= 0) return;
   S.gold -= price * n;
+  playSfx('coin');
   const slot = toolSlotFor(base);
   const cur = S.equip.tools[slot];
   if (cur && cur.base === base) cur.count += n;
@@ -1350,13 +1397,47 @@ function cancelAutoSortie() {
   btn.textContent = '城の外へ出撃する';
 }
 
-// 連続出撃と自動合成が両方ONの時：拾ってきた中に装備中よりティアの高い武器・防具があれば持ち替える。
-// 前の装備はロックして倉庫へしまう（低いティアの装備に合成を重ね続けないように）
-function autoUpgrade(picked) {
+// 自動で装備を選ぶ時の強さの目安
+function gearPower(it) { return it.kind === 'weapon' ? it.atk * it.speed : it.hp + it.def; }
+
+// 連続出撃がONの時：武器・防具の欄が空なら、所持品の中で一番強いものを自動で装備する（倉庫の装備は使わない）。
+// 遺失物から取り戻した装備も選べるように、ロック中のものも対象にする
+function autoEquipEmpty() {
+  const filled = [];
+  for (const kind of ['weapon', 'armor']) {
+    if (S.equip[kind]) continue;
+    const best = S.inv.filter(it => it.kind === kind).sort((a, b) => gearPower(b) - gearPower(a))[0];
+    if (!best) continue;
+    S.inv.splice(S.inv.indexOf(best), 1);
+    S.equip[kind] = best;
+    filled.push(best);
+  }
+  return filled;
+}
+
+// 取り戻した遺失物の中に装備中より強い武器・防具があれば持ち替える。前の装備は所持品に戻す
+function reclaimGear(recovered) {
   const changes = [];
   for (const kind of ['weapon', 'armor']) {
     const cur = S.equip[kind];
     if (!cur) continue;
+    const best = recovered.filter(it => it.kind === kind && S.inv.includes(it)).sort((a, b) => gearPower(b) - gearPower(a))[0];
+    if (!best || gearPower(best) <= gearPower(cur)) continue;
+    S.inv.splice(S.inv.indexOf(best), 1);
+    S.equip[kind] = best;
+    S.inv.push(cur);
+    changes.push({ from: cur, to: best });
+  }
+  return changes;
+}
+
+// 連続出撃と自動合成が両方ONの時：拾ってきた中に装備中よりティアの高い武器・防具があれば持ち替える。
+// 前の装備はロックして倉庫へしまう（低いティアの装備に合成を重ね続けないように）。keep は今回自動で装備したばかりのもの（持ち替えない）
+function autoUpgrade(picked, keep = []) {
+  const changes = [];
+  for (const kind of ['weapon', 'armor']) {
+    const cur = S.equip[kind];
+    if (!cur || keep.includes(cur)) continue;
     const power = it => kind === 'weapon' ? it.atk : it.hp + it.def;
     const best = picked
       .filter(it => it.kind === kind && !it.locked && S.inv.includes(it) && it.tier > cur.tier)
@@ -1371,13 +1452,14 @@ function autoUpgrade(picked) {
   return changes;
 }
 
-// 拾ってきた武器・防具を、装備中の同じ種類の装備に1つずつ合成する。お金が尽きたら残りは所持品に残す
-function autoSynth(picked) {
+// 拾ってきた武器・防具を、装備中の同じ種類の装備に1つずつ合成する。お金が尽きたら残りは所持品に残す。
+// 一度でも合成した装備と、取り戻した遺失物（recovered）は、育てた装備を失わないように素材にしない
+function autoSynth(picked, recovered = []) {
   const res = { done: [], short: 0 };
   for (const kind of ['weapon', 'armor']) {
     const base = S.equip[kind];
     if (!base) continue;
-    const mats = picked.filter(it => it.kind === kind && !it.locked && S.inv.includes(it));
+    const mats = picked.filter(it => it.kind === kind && !it.locked && !it.synth && !recovered.includes(it) && S.inv.includes(it));
     let n = 0;
     for (const m of mats) {
       const cost = synthCost(base);
@@ -1420,7 +1502,7 @@ const GOALS = [
   },
   {
     text: 'Lv5のエリアまで行こう',
-    hint: '「行動タスク」の見出し（▶ 開く）を押してパネルを開き、パターンAの「今いるエリアがLv3以上 → パターンBの行動を開始する」をLv5に変えると、Lv5のエリアまで進んでから散策します。パターンA・Bの「HPが50%以下 → 帰城」の割合を上げると、遠くでも安全に帰れます。',
+    hint: '「行動タスク」の見出し（▶ 開く）を押してパネルを開き、パターンAの「今いるエリアがLv3以上 → パターンBの行動を開始する」をLv5に変えると、Lv5のエリアまで進んでから散策します。パターンA・Bの「HPが30%以下 → 帰城」の割合を上げると、遠くでも安全に帰れます。',
     done: () => S.stats.maxLv >= 5,
   },
   {
@@ -1429,7 +1511,21 @@ const GOALS = [
     done: () => S.stats.maxLv >= 7,
   },
   { text: 'Lv10のエリアまで行こう', hint: '北は寒冷地帯、南は火山地帯です。「防寒」「耐熱」の付いた防具があると進みやすくなります。', done: () => S.stats.maxLv >= 10 },
-  { text: 'ボスを倒そう', hint: '行動タスクの「進む」→「方角」で「北の果て」「南の果て」「東の果て」を選び、果てにある祭壇を目指しましょう。見つけた祭壇はミニマップに表示されます。', done: () => Object.keys(S.bossFirst || {}).length > 0 },
+  {
+    text: '北の果てのボスを倒そう',
+    hint: '行動タスクの「進む」→「方角」で「北の果て」を選び、果てにある祭壇を目指しましょう。「防寒」の付いた防具があると安全です。',
+    done: () => !!S.bossFirst.cold,
+  },
+  {
+    text: '南の果てのボスを倒そう',
+    hint: '行動タスクの「進む」→「方角」で「南の果て」を選び、果てにある祭壇を目指しましょう。「耐熱」の付いた防具があると安全です。',
+    done: () => !!S.bossFirst.hot,
+  },
+  {
+    text: '東の果てのボスを倒そう',
+    hint: '北と南のボスが落としたキーアイテムを、鍛冶屋で武器と防具に合成してから、「東の果て」（または「西の果て」）を目指しましょう。',
+    done: () => !!S.bossFirst.temperate,
+  },
 ];
 
 function renderGoal() {
@@ -1439,8 +1535,14 @@ function renderGoal() {
   if (!Array.isArray(S.goalsDone) || S.goalsDone.some(k => typeof k !== 'string')) {
     S.goalsDone = GOALS.filter((g, i) => done[i]).map(g => g.text);
   }
+  // 以前の目標「ボスを倒そう」を達成済みのデータ：すでに倒したボスの目標は、お知らせせずに達成済みにする
+  if (S.goalsDone.includes('ボスを倒そう')) {
+    S.goalsDone = S.goalsDone.filter(t => t !== 'ボスを倒そう');
+    S.goalsDone.push(...GOALS.filter((g, i) => done[i] && !S.goalsDone.includes(g.text)).map(g => g.text));
+  }
   const fresh = GOALS.filter((g, i) => done[i] && !S.goalsDone.includes(g.text));
   if (fresh.length) {
+    playSfx('trophy');
     S.goalsDone.push(...fresh.map(g => g.text));
     saveGame();
     for (const g of fresh) showToast(`目標達成：${g.text}`, 'good');
@@ -1449,7 +1551,7 @@ function renderGoal() {
   const idx = done.indexOf(false);
   if (idx < 0) {
     box.className = 'goal';
-    box.innerHTML = '<b>目標</b><span>すべての目標を達成しました！ さらに奥地を目指しましょう。</span>';
+    box.innerHTML = '<b>目標</b><span>すべての目標を達成しました！ さらに強い装備を目指しましょう。</span>';
     return;
   }
   box.className = 'goal';

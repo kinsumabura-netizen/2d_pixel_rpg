@@ -96,7 +96,7 @@ function buildAdvice(c) {
   if ((last && last.kind === 'poison') || share('poison') >= 0.3) {
     adv.push((usesPotion
       ? '毒のダメージが大きかったようです。回復薬は状態異常も治します。回復薬を使うタスクのHP条件を上げて、早めに使いましょう。紫色のLv表示の敵は毒攻撃をしてきます。'
-      : '毒のダメージが大きかったようです。回復薬は状態異常も治します。「HPが50%以下 → 道具1を使用」を設定しましょう。') +
+      : '毒のダメージが大きかったようです。回復薬は状態異常も治します。「HPが50%以下 → 回復薬を使う」を設定しましょう。') +
       (st.trait.heavy ? '' : '板金鎧（重装）なら毒が半分になります。'));
   }
   if (last && last.special) {
@@ -143,7 +143,7 @@ function buildAdvice(c) {
   const isRetreat = act => act === 'castle' ||
     (act.startsWith('pat_') && act !== 'pat_A' && enabledRules(act.slice(4)).some(r => r.act === 'castle'));
   const retreat = startRules.findIndex(r => isRetreat(r.act) && r.cond.startsWith('hp_le_'));
-  const firstFight = startRules.findIndex(r => (r.act === 'attack' || r.act === 'move') && !ruleIssue(r, eq, true, 'A'));
+  const firstFight = startRules.findIndex(r => (r.act === 'attack' || r.act === 'move') && !ruleIssue(r, eq, 'A'));
   if (retreat < 0) {
     adv.push('HPが減った時に城へ戻るタスクがありません。パターンAの上の方に「HPが30%以下 → 帰城の行動を開始する」を追加しましょう。');
   } else {
@@ -159,7 +159,7 @@ function buildAdvice(c) {
   }
 
   if (!usesPotion) {
-    adv.push('回復薬（道具1）を使うタスクがありません。「HPが50%以下 → 道具1を使用」を設定しましょう。');
+    adv.push('回復薬を使うタスクがありません。「HPが50%以下 → 回復薬を使う」を設定しましょう。');
   } else if (potion && potion.count <= 0) {
     adv.push('倒れた時、回復薬を使い切っていました。回復薬が残り少なくなる前に帰還を始めましょう（城に戻ると補充されます）。');
   }
