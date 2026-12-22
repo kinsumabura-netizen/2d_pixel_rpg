@@ -772,6 +772,17 @@ function renderFilter() {
   box.appendChild(row);
   box.appendChild(el('p', 'hint', `選んだ名前以下の武器・防具は、拾った時にその場で売却してお金に換えます（お金は帰還すると持ち帰れます）。強さの順は${TIER_PREFIX.map(stripNo).join('→')}です（武器・防具共通）。売却した装備は条件「拾った装備」に数えません。遺失物は売却しません。道具は「拾った装備」に数えません。`));
 
+  // 自動合成の素材にしない装備
+  box.appendChild(el('h3', '', '自動合成'));
+  const ego = el('label', 'filter-pet');
+  const ecb = document.createElement('input');
+  ecb.type = 'checkbox';
+  ecb.checked = !!f.keepEgo;
+  ecb.onchange = () => { f.keepEgo = ecb.checked; saveGame(); };
+  ego.append(ecb, el('span', '', 'エゴの付いた装備は素材にしない'));
+  box.appendChild(ego);
+  box.appendChild(el('p', 'hint', 'チェックすると、自動合成でエゴの付いた武器・防具を素材に使わず、所持品に残します（毛皮のコート・耐火のマントにもともと付く「防寒」「耐熱」はエゴ付きに数えません）。手で合成する時は、これまでどおり素材に選べます。'));
+
   if (!knowsTaming()) return;
   box.appendChild(el('h3', '', '仲間にするペット'));
   const known = ENEMY_DEFS.map((d, i) => i).filter(i => S.defeated[i] && (!ENEMY_DEFS[i].boss || knowsBossTaming())).sort((a, b) => ENEMY_DEFS[a].lv - ENEMY_DEFS[b].lv || a - b);
@@ -1465,7 +1476,8 @@ function autoSynth(picked, recovered = []) {
   for (const kind of ['weapon', 'armor']) {
     const base = S.equip[kind];
     if (!base) continue;
-    const mats = picked.filter(it => it.kind === kind && !it.locked && !it.synth && !recovered.includes(it) && S.inv.includes(it));
+    const mats = picked.filter(it => it.kind === kind && !it.locked && !it.synth && !recovered.includes(it) && S.inv.includes(it)
+      && !(S.filter.keepEgo && hasRandomEgo(it)));
     let n = 0;
     for (const m of mats) {
       const cost = synthCost(base);
