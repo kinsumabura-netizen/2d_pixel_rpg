@@ -360,7 +360,7 @@ function itemEgoVal(it, ego) { return hasEgo(it, ego) ? egoVal(ego, it.tier) : 0
 function egoDesc(ego, tier) { return EGO_DEFS[ego].desc(egoVal(ego, tier)); }
 
 function itemStatText(it) {
-  if (it.kind === 'weapon') return `攻撃${round1(it.atk)} / 範囲${round1(it.range)} / 速度${Math.round(it.speed * 100) / 100}回/秒`;
+  if (it.kind === 'weapon') return `攻撃${round1(it.atk)} / 範囲${round1(weaponRange(it))} / 速度${Math.round(it.speed * 100) / 100}回/秒`;
   if (it.kind === 'armor') {
     const pct = Math.round((it.spd - 1) * 10000) / 100;
     return `HP+${round1(it.hp)} / 防御${round1(it.def)} / 移動${pct >= 0 ? '+' : ''}${pct}%`;
@@ -402,9 +402,16 @@ function synthCost(base) {
 // 基本値では伸びない武器も、ティア5以上の弓・杖を素材にした時だけわずかに伸びる（ティア5で+0.02〜ティア10で+0.12）
 const SYNTH_RANGE_BASE = 30;
 const SYNTH_RANGE_MAT_TIER = 4;
+// 攻撃範囲の上限。スマホの縦画面で、勇者から画面の上下の端まで（約200）の1.5倍
+const RANGE_MAX = 300;
+// 弓・杖の伸びやすさ。上限に近づくほどさらに伸びにくくなる（オリハルコンの弓：+0で94、+100で約200、+300で約280）
+const SYNTH_RANGE_PROJ = 1 / 3;
+// 実際に使う攻撃範囲。上限ができる前に伸ばした武器も、記録はそのまま残して上限までとして扱う
+function weaponRange(it) { return Math.min(it.range, RANGE_MAX); }
 function synthRangeGain(base, mat) {
   const r = WEAPON_BASES[base.base].range * (1 + 0.02 * (base.tier - 1));
   const own = Math.max(0, r - SYNTH_RANGE_BASE) * 0.03;
+  if (WEAPON_BASES[base.base].proj) return own * SYNTH_RANGE_PROJ * clamp((RANGE_MAX - base.range) / (RANGE_MAX - r), 0, 1);
   if (own > 0 || !mat || !WEAPON_BASES[mat.base].proj) return own;
   return 0.02 * Math.max(0, mat.tier - SYNTH_RANGE_MAT_TIER);
 }
@@ -574,9 +581,16 @@ function petStatText(pet) {
     (ps.abilities.length ? ` / 特殊能力：${ps.abilities.map(k => PET_ABILITIES[k].name).join('・')}` : '');
 }
 
-// 増えた量を返す
+// 移動速度が育つ上限（勇者の基本の速さの3倍）。すでに超えているペットは、そのままで下げない
+const PET_SPEED_MAX = 144;
+
+// 増えた量を返す。e.growBase があれば（アリーナで強化された敵）、強化前の能力を取り込む
 function growPet(pet, e) {
-  const gain = { hp: e.maxHp * PET_GROW_RATE, atk: e.atk * PET_GROW_RATE, def: e.edef * PET_GROW_RATE, spd: e.d.speed * PET_GROW_RATE };
+  const src = e.growBase || e;
+  const gain = {
+    hp: src.maxHp * PET_GROW_RATE, atk: src.atk * PET_GROW_RATE, def: e.edef * PET_GROW_RATE,
+    spd: clamp(PET_SPEED_MAX - petSpeed(pet), 0, e.d.speed * PET_GROW_RATE),
+  };
   pet.hp = round1(pet.hp + gain.hp);
   pet.atk = Math.round((pet.atk + gain.atk) * 100) / 100;
   pet.def = Math.round((pet.def + gain.def) * 100) / 100;

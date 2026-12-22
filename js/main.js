@@ -4,7 +4,29 @@ const STEP = 1 / 60;
 let lastTime = performance.now();
 let acc = 0;
 
+// 1秒あたりの描画回数の上限。120Hzなどの画面でも60回までにし、省電力では30回にして端末が熱くなるのを抑える。
+// ゲームの進む速さは変わらない（update は経過時間の分だけまとめて進む）。設定は端末ごとに、セーブとは別に保存する
+const POWER_KEY = 'dotquest_power_v1';
+let powerSave = false;
+let nextFrame = 0;
+
+function setupPowerSave() {
+  try { powerSave = localStorage.getItem(POWER_KEY) === '1'; } catch (e) { /* 読めなければOFF */ }
+  const b = $('#power-btn');
+  const show = () => { b.textContent = `省電力：${powerSave ? 'ON' : 'OFF'}`; b.classList.toggle('on', powerSave); };
+  b.onclick = () => {
+    powerSave = !powerSave;
+    try { localStorage.setItem(POWER_KEY, powerSave ? '1' : '0'); } catch (e) { /* 保存不可の環境では無視 */ }
+    show();
+  };
+  show();
+}
+
 function frame(now) {
+  requestAnimationFrame(frame);
+  const gap = 1000 / (powerSave ? 30 : 60);
+  if (now < nextFrame - 4) return; // 画面の更新時刻のわずかなずれは許す
+  nextFrame = Math.max(nextFrame + gap, now); // 遅れた分は取り戻さない
   const dt = Math.min(0.1, (now - lastTime) / 1000);
   lastTime = now;
   if (G) {
@@ -24,7 +46,6 @@ function frame(now) {
     }
     if (G) render();
   }
-  requestAnimationFrame(frame);
 }
 
 function init() {
@@ -93,6 +114,7 @@ function init() {
   setupFoldablePanels();
   setupAutoToggles();
   setupSound();
+  setupPowerSave();
 
   getMinimapBase();
   // 出撃中にページを閉じていたら、その続きから再開する

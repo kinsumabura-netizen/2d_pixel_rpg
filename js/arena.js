@@ -88,6 +88,7 @@ function spawnArenaWave() {
   for (let i = 0; i < spec.count; i++) {
     const a = a0 + (i / spec.count) * Math.PI * 2 + rand(-0.2, 0.2);
     const e = makeEnemy(pickEnemyIndex(spec.lv, env), A.cx + Math.cos(a) * r, A.cy + Math.sin(a) * r);
+    e.growBase = { maxHp: e.maxHp, atk: e.atk }; // ペットが取り込むのは強化前の能力（成長が際限なく加速しないように）
     e.hp = e.maxHp = Math.round(e.maxHp * spec.mul);
     e.atk *= spec.mul;
     e.chasing = true;

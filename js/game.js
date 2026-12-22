@@ -36,7 +36,7 @@ function computeStats(eq) {
     def: a ? a.def : 0,
     speed: BASE_SPEED * (a ? a.spd : 1),
     atk: w ? w.atk : FIST.atk,
-    range: w ? w.range : FIST.range,
+    range: w ? weaponRange(w) : FIST.range,
     aspd: w ? w.speed : FIST.speed,
     proj: w ? (WEAPON_BASES[w.base].proj || null) : null,
     view: VIEW_RANGE + itemEgoVal(a, 'vision'),
@@ -1074,7 +1074,7 @@ function petKilled(pet, e) {
   pet.st = petStats(pet.data);
   pet.maxHp = pet.st.maxHp;
   pet.hp += pet.maxHp - before;
-  addText(pet.x, pet.y - 22, `攻撃+${round1(gain.atk)} 移動+${petSpeedPct(gain.spd)}%`, '#9affb0');
+  addText(pet.x, pet.y - 22, `攻撃+${round1(gain.atk)}${gain.spd > 0 ? ` 移動+${petSpeedPct(gain.spd)}%` : ''}`, '#9affb0');
   G.hudDirty = true;
 }
 
