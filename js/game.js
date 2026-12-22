@@ -65,7 +65,11 @@ function calcDmg(atk, def) {
 }
 
 // ---------- 出撃と帰還 ----------
-function startSortie() { buildSortie(null); }
+function startSortie() {
+  const filled = S.autoSortie ? autoEquipEmpty() : []; // 倒れた後など、装備が無いまま出撃しないように
+  buildSortie(null);
+  for (const it of filled) addLog(`${itemDisplayName(it)}を自動で装備した`);
+}
 
 // ページを閉じた時の出撃の続きから再開する（敵と地面のアイテムは作り直す）
 function resumeSortie(snap) { buildSortie(snap); }
@@ -182,6 +186,7 @@ function finishSortie() {
   let type;
   let synthShort = 0;
   let upgrades = [];
+  let filled = [];
   if (r === 'return' || r === 'scroll') {
     type = 'good';
     S.stats.returns++;
@@ -196,8 +201,12 @@ function finishSortie() {
       ? `<br>持ち帰ったアイテム：${G.bag.map(it => `<span class="t${it.tier || 0}">${escapeHtml(itemDisplayName(it))}</span>`).join('、')}`
       : '<br>持ち帰ったアイテムはありません。';
     if (equipped.length) html += `<br>道具欄に入れた道具：${escapeHtml(equipped.join('、'))}`;
+    if (S.autoSortie) {
+      filled = autoEquipEmpty();
+      for (const it of filled) html += `<br>自動で装備：<span class="t${it.tier}">${escapeHtml(itemDisplayName(it))}</span>`;
+    }
     if (S.autoSynth && S.autoSortie) {
-      upgrades = autoUpgrade(G.bag);
+      upgrades = autoUpgrade(G.bag, filled);
       for (const c of upgrades) html += `<br>装備を持ち替え：${escapeHtml(itemDisplayName(c.from))} → <span class="t${c.to.tier}">${escapeHtml(itemDisplayName(c.to))}</span>（前の装備はロックして倉庫へ）`;
     }
     if (S.autoSynth) {
@@ -244,6 +253,7 @@ function finishSortie() {
   G = null;
   hideOverlay();
   showCastle();
+  for (const it of filled) showToast(`${it.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(it)}」を自動で装備しました`, 'good', 4000);
   for (const c of upgrades) {
     showToast(`より強い${c.to.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(c.to)}」に持ち替えました（前の装備は倉庫へ）`, 'good', 4000);
   }

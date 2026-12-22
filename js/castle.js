@@ -1338,13 +1338,29 @@ function cancelAutoSortie() {
   btn.textContent = '城の外へ出撃する';
 }
 
+// 連続出撃がONの時：武器・防具の欄が空なら、所持品の中で一番強いものを自動で装備する（倉庫の装備は使わない）。
+// 遺失物から取り戻した装備も選べるように、ロック中のものも対象にする
+function autoEquipEmpty() {
+  const filled = [];
+  for (const kind of ['weapon', 'armor']) {
+    if (S.equip[kind]) continue;
+    const power = it => kind === 'weapon' ? it.atk * it.speed : it.hp + it.def;
+    const best = S.inv.filter(it => it.kind === kind).sort((a, b) => power(b) - power(a))[0];
+    if (!best) continue;
+    S.inv.splice(S.inv.indexOf(best), 1);
+    S.equip[kind] = best;
+    filled.push(best);
+  }
+  return filled;
+}
+
 // 連続出撃と自動合成が両方ONの時：拾ってきた中に装備中よりティアの高い武器・防具があれば持ち替える。
-// 前の装備はロックして倉庫へしまう（低いティアの装備に合成を重ね続けないように）
-function autoUpgrade(picked) {
+// 前の装備はロックして倉庫へしまう（低いティアの装備に合成を重ね続けないように）。filled は今回自動で装備したばかりのもの（持ち替えない）
+function autoUpgrade(picked, filled = []) {
   const changes = [];
   for (const kind of ['weapon', 'armor']) {
     const cur = S.equip[kind];
-    if (!cur) continue;
+    if (!cur || filled.includes(cur)) continue;
     const power = it => kind === 'weapon' ? it.atk : it.hp + it.def;
     const best = picked
       .filter(it => it.kind === kind && !it.locked && S.inv.includes(it) && it.tier > cur.tier)
@@ -1417,7 +1433,21 @@ const GOALS = [
     done: () => S.stats.maxLv >= 7,
   },
   { text: 'Lv10のエリアまで行こう', hint: '北は寒冷地帯、南は火山地帯です。「防寒」「耐熱」の付いた防具があると進みやすくなります。', done: () => S.stats.maxLv >= 10 },
-  { text: 'ボスを倒そう', hint: '行動タスクの「進む」→「方角」で「北の果て」「南の果て」「東の果て」を選び、果てにある祭壇を目指しましょう。見つけた祭壇はミニマップに表示されます。', done: () => Object.keys(S.bossFirst || {}).length > 0 },
+  {
+    text: '北の果てのボスを倒そう',
+    hint: '行動タスクの「進む」→「方角」で「北の果て」を選び、果てにある祭壇を目指しましょう。「防寒」の付いた防具があると安全です。',
+    done: () => !!S.bossFirst.cold,
+  },
+  {
+    text: '南の果てのボスを倒そう',
+    hint: '行動タスクの「進む」→「方角」で「南の果て」を選び、果てにある祭壇を目指しましょう。「耐熱」の付いた防具があると安全です。',
+    done: () => !!S.bossFirst.hot,
+  },
+  {
+    text: '東の果てのボスを倒そう',
+    hint: '北と南のボスが落としたキーアイテムを、鍛冶屋で武器と防具に合成してから、「東の果て」（または「西の果て」）を目指しましょう。',
+    done: () => !!S.bossFirst.temperate,
+  },
 ];
 
 function renderGoal() {
@@ -1426,6 +1456,11 @@ function renderGoal() {
   // 達成済みの記録は番号ではなく目標の文で持つ（目標を並べ替えても記録がずれないように）
   if (!Array.isArray(S.goalsDone) || S.goalsDone.some(k => typeof k !== 'string')) {
     S.goalsDone = GOALS.filter((g, i) => done[i]).map(g => g.text);
+  }
+  // 以前の目標「ボスを倒そう」を達成済みのデータ：すでに倒したボスの目標は、お知らせせずに達成済みにする
+  if (S.goalsDone.includes('ボスを倒そう')) {
+    S.goalsDone = S.goalsDone.filter(t => t !== 'ボスを倒そう');
+    S.goalsDone.push(...GOALS.filter((g, i) => done[i] && !S.goalsDone.includes(g.text)).map(g => g.text));
   }
   const fresh = GOALS.filter((g, i) => done[i] && !S.goalsDone.includes(g.text));
   if (fresh.length) {
@@ -1437,7 +1472,7 @@ function renderGoal() {
   const idx = done.indexOf(false);
   if (idx < 0) {
     box.className = 'goal';
-    box.innerHTML = '<b>目標</b><span>すべての目標を達成しました！ さらに奥地を目指しましょう。</span>';
+    box.innerHTML = '<b>目標</b><span>すべての目標を達成しました！ さらに強い装備を目指しましょう。</span>';
     return;
   }
   box.className = 'goal';
