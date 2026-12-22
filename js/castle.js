@@ -26,6 +26,7 @@ function showCastle() {
   hideSpeedGuide();
   $('#field').classList.add('hidden');
   $('#castle').classList.remove('hidden');
+  parkSound();
   renderCastle();
   if (S.castleGuide) {
     delete S.castleGuide;

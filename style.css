@@ -313,7 +313,7 @@ button.sell { background: #6b5320; box-shadow: inset -2px -2px 0 #4a3914, inset 
 .item-detail .traits { flex-direction: column; gap: 2px; margin-top: 0; }
 
 /* 初めて城に戻った時の「所持品」の案内 */
-.panel.guide-mark { outline: 3px solid #ffd86b; outline-offset: 2px; animation: guide-pulse 1.2s ease-in-out infinite; }
+.panel.guide-mark { outline: 3px solid #ffd86b; outline-offset: 2px; animation: guide-pulse 1.2s ease-in-out 5; /* 点滅し続けると画面の描き直しが続いて端末が熱くなるので、数回で止める（枠は残る） */ }
 @keyframes guide-pulse { 50% { outline-color: rgba(255, 216, 107, 0.35); } }
 .guide-tip {
   position: relative; margin-bottom: 10px; padding: 6px 10px;
@@ -539,7 +539,7 @@ button.big.charging {
 #hud-controls.speed-guide [data-speed="2"],
 #hud-controls.speed-guide [data-speed="4"] {
   outline: 3px solid #ffd86b; outline-offset: 2px;
-  animation: guide-pulse 1s ease-in-out infinite;
+  animation: guide-pulse 1s ease-in-out 5;
 }
 
 /* 新しい行き先が増えた時のお知らせ（帰還メッセージの中） */

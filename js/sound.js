@@ -5,7 +5,7 @@
 // 設定（ON/OFF・音量）はセーブとは別に保存し、データを初期化しても残す。
 
 const SOUND_KEY = 'dotquest_sound_v1';
-const sound = { on: true, vol: 50, ctx: null, master: null, blocked: false, last: {}, voices: [] };
+const sound = { on: true, vol: 50, ctx: null, master: null, blocked: false, last: {}, voices: [], park: false, parkT: null };
 
 // 音の部品。w: 波形（noise は雑音） f: 高さ to: 鳴り終わりの高さ t: 鳴り始め d: 長さ v: 大きさ
 // gap: 同じ音を続けて鳴らさない間隔（実時間の秒。早送り中でも鳴りすぎないように） low: 他の音が多い時は鳴らさない音
@@ -88,13 +88,36 @@ function scheduleSfx(ctx, out, name, at) {
 
 function playSfx(name) {
   const ctx = sound.ctx;
-  if (!ctx || ctx.state !== 'running' || !sound.on || !sound.vol || sound.blocked || document.hidden) return;
+  if (!ctx || !sound.on || !sound.vol || sound.blocked || document.hidden) return;
+  // 城で止めている間に鳴らす時は、動かしてから鳴らし、鳴り終わったらまた止める
+  if (ctx.state === 'suspended' && sound.park) {
+    ctx.resume().then(() => { if (ctx.state === 'running') { playSfx(name); if (sound.park) parkSound(); } }).catch(() => {});
+    return;
+  }
+  if (ctx.state !== 'running') return;
   const now = ctx.currentTime, def = SFX[name];
   if (now - (sound.last[name] === undefined ? -Infinity : sound.last[name]) < def.gap) return;
   sound.voices = sound.voices.filter(end => end > now);
   if (def.low && sound.voices.length >= SOUND_BUSY) return;
   sound.last[name] = now;
   sound.voices.push(scheduleSfx(ctx, sound.master, name, now));
+}
+
+// オーディオは音が鳴っていなくても動き続けて電池を使う（端末が熱くなる）ので、
+// 城にいる間（鳴るのはボタンの音くらい）は、鳴り終わったら止めておく。出撃・アリーナに出る時に動かし直す
+function parkSound() {
+  sound.park = true;
+  clearTimeout(sound.parkT);
+  const ctx = sound.ctx;
+  if (!ctx || ctx.state !== 'running') return;
+  const left = Math.max(0, ...sound.voices.map(end => end - ctx.currentTime));
+  sound.parkT = setTimeout(() => { if (sound.park && ctx.state === 'running') ctx.suspend().catch(() => {}); }, (left + 0.5) * 1000);
+}
+
+function wakeSound() {
+  sound.park = false;
+  clearTimeout(sound.parkT);
+  if (sound.ctx && sound.ctx.state === 'suspended' && !document.hidden) sound.ctx.resume().catch(() => {});
 }
 
 function applySoundVolume() {
@@ -120,8 +143,11 @@ function unlockSound() {
     sound.master.connect(limiter);
     limiter.connect(sound.ctx.destination);
     applySoundVolume();
+    if (sound.park) parkSound();
+    return;
   }
-  if (sound.ctx.state !== 'running') sound.ctx.resume().catch(() => { /* 次の操作でもう一度試す */ });
+  // 城で止めている間は、タップのたびに動かさない（音を鳴らす時だけ playSfx が動かす）
+  if (!sound.park && sound.ctx.state !== 'running') sound.ctx.resume().catch(() => { /* 次の操作でもう一度試す */ });
 }
 
 function saveSound() {
@@ -153,6 +179,13 @@ function setupSound() {
   $('#sound-vol').oninput = e => { sound.vol = +e.target.value; sound.on = sound.vol > 0; commit(); };
   $('#sound-vol').onchange = () => playSfx('pickup'); // 音量を決めた時に試しに鳴らす
   for (const ev of ['pointerdown', 'pointerup', 'keydown']) document.addEventListener(ev, unlockSound, true);
+  // ページが隠れている間（別のアプリ・タブ）はオーディオを止める
+  document.addEventListener('visibilitychange', () => {
+    if (!sound.ctx) return;
+    if (document.hidden) { clearTimeout(sound.parkT); if (sound.ctx.state === 'running') sound.ctx.suspend().catch(() => {}); }
+    else if (sound.park) parkSound();
+    else wakeSound();
+  });
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('button')) playSfx('click'); });
   renderSound();
 }

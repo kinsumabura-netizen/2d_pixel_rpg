@@ -1991,6 +1991,7 @@ function hideOverlay() {
 function showField() {
   $('#castle').classList.add('hidden');
   $('#field').classList.remove('hidden');
+  wakeSound();
   resizeField();
   buildHud();
 }
@@ -1998,7 +1999,8 @@ function showField() {
 function resizeField() {
   const w = window.innerWidth, h = window.innerHeight;
   SCALE = w < 760 ? 2 : 3;
-  DPR = window.devicePixelRatio || 1;
+  // 文字用キャンバスの細かさは2倍まで（3倍の画面では描くピクセルが2倍以上になり、端末が熱くなるため。見た目はほぼ変わらない）
+  DPR = Math.min(2, window.devicePixelRatio || 1);
   VW = Math.ceil(w / SCALE);
   VH = Math.ceil(h / SCALE);
   gcv.width = VW; gcv.height = VH;
