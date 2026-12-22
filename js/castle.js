@@ -46,6 +46,28 @@ function showInvGuide() {
   panel.before(tip);
 }
 
+// 所持品に装備が溜まってきたら一度だけ、まとめて売却とフィルタ（自動売却）を教える
+const GEAR_TIP_COUNT = 20;
+function showGearTip() {
+  const n = S.inv.filter(it => it.kind !== 'tool' && !it.locked).length;
+  if (S.gearTipDone || n < GEAR_TIP_COUNT) return;
+  S.gearTipDone = true;
+  saveGame();
+  gameConfirm(`所持品に装備が${n}個溜まっています。\n\n`
+    + '【今ある装備】「所持品」の「まとめて売却」で、いらない装備を一度に売れます。残したい装備は、先に「ロック」しておくと安心です。\n\n'
+    + '【これから拾う装備】「フィルタ」の「装備の自動売却」を設定すると、弱い装備は拾った時に自動で売却されます。', () => {
+    cancelAutoSortie(); // 整理している間に出撃しないように、この回の自動出撃は止める
+    for (const id of ['inv-panel', 'filter-panel']) {
+      const panel = $('#' + id);
+      panelFolders[id](false);
+      panel.classList.add('guide-mark');
+      panel.addEventListener('pointerdown', () => panel.classList.remove('guide-mark'), { once: true });
+    }
+    saveFoldState();
+    $('#inv-panel').scrollIntoView({ block: 'start' });
+  }, { okLabel: '所持品とフィルタを開く', cancelLabel: 'あとで' });
+}
+
 function hideInvGuide() {
   $('#inv-panel').classList.remove('guide-mark');
   const tip = $('#inv-guide');
@@ -1341,14 +1363,16 @@ function cancelAutoSortie() {
   btn.textContent = '城の外へ出撃する';
 }
 
+// 自動で装備を選ぶ時の強さの目安
+function gearPower(it) { return it.kind === 'weapon' ? it.atk * it.speed : it.hp + it.def; }
+
 // 連続出撃がONの時：武器・防具の欄が空なら、所持品の中で一番強いものを自動で装備する（倉庫の装備は使わない）。
 // 遺失物から取り戻した装備も選べるように、ロック中のものも対象にする
 function autoEquipEmpty() {
   const filled = [];
   for (const kind of ['weapon', 'armor']) {
     if (S.equip[kind]) continue;
-    const power = it => kind === 'weapon' ? it.atk * it.speed : it.hp + it.def;
-    const best = S.inv.filter(it => it.kind === kind).sort((a, b) => power(b) - power(a))[0];
+    const best = S.inv.filter(it => it.kind === kind).sort((a, b) => gearPower(b) - gearPower(a))[0];
     if (!best) continue;
     S.inv.splice(S.inv.indexOf(best), 1);
     S.equip[kind] = best;
@@ -1357,13 +1381,29 @@ function autoEquipEmpty() {
   return filled;
 }
 
-// 連続出撃と自動合成が両方ONの時：拾ってきた中に装備中よりティアの高い武器・防具があれば持ち替える。
-// 前の装備はロックして倉庫へしまう（低いティアの装備に合成を重ね続けないように）。filled は今回自動で装備したばかりのもの（持ち替えない）
-function autoUpgrade(picked, filled = []) {
+// 取り戻した遺失物の中に装備中より強い武器・防具があれば持ち替える。前の装備は所持品に戻す
+function reclaimGear(recovered) {
   const changes = [];
   for (const kind of ['weapon', 'armor']) {
     const cur = S.equip[kind];
-    if (!cur || filled.includes(cur)) continue;
+    if (!cur) continue;
+    const best = recovered.filter(it => it.kind === kind && S.inv.includes(it)).sort((a, b) => gearPower(b) - gearPower(a))[0];
+    if (!best || gearPower(best) <= gearPower(cur)) continue;
+    S.inv.splice(S.inv.indexOf(best), 1);
+    S.equip[kind] = best;
+    S.inv.push(cur);
+    changes.push({ from: cur, to: best });
+  }
+  return changes;
+}
+
+// 連続出撃と自動合成が両方ONの時：拾ってきた中に装備中よりティアの高い武器・防具があれば持ち替える。
+// 前の装備はロックして倉庫へしまう（低いティアの装備に合成を重ね続けないように）。keep は今回自動で装備したばかりのもの（持ち替えない）
+function autoUpgrade(picked, keep = []) {
+  const changes = [];
+  for (const kind of ['weapon', 'armor']) {
+    const cur = S.equip[kind];
+    if (!cur || keep.includes(cur)) continue;
     const power = it => kind === 'weapon' ? it.atk : it.hp + it.def;
     const best = picked
       .filter(it => it.kind === kind && !it.locked && S.inv.includes(it) && it.tier > cur.tier)
@@ -1378,13 +1418,14 @@ function autoUpgrade(picked, filled = []) {
   return changes;
 }
 
-// 拾ってきた武器・防具を、装備中の同じ種類の装備に1つずつ合成する。お金が尽きたら残りは所持品に残す
-function autoSynth(picked) {
+// 拾ってきた武器・防具を、装備中の同じ種類の装備に1つずつ合成する。お金が尽きたら残りは所持品に残す。
+// 一度でも合成した装備と、取り戻した遺失物（recovered）は、育てた装備を失わないように素材にしない
+function autoSynth(picked, recovered = []) {
   const res = { done: [], short: 0 };
   for (const kind of ['weapon', 'armor']) {
     const base = S.equip[kind];
     if (!base) continue;
-    const mats = picked.filter(it => it.kind === kind && !it.locked && S.inv.includes(it));
+    const mats = picked.filter(it => it.kind === kind && !it.locked && !it.synth && !recovered.includes(it) && S.inv.includes(it));
     let n = 0;
     for (const m of mats) {
       const cost = synthCost(base);

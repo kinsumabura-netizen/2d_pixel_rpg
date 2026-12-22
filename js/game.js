@@ -187,6 +187,7 @@ function finishSortie() {
   let synthShort = 0;
   let upgrades = [];
   let filled = [];
+  let reclaimed = [];
   if (r === 'return' || r === 'scroll') {
     type = 'good';
     S.stats.returns++;
@@ -205,12 +206,17 @@ function finishSortie() {
       filled = autoEquipEmpty();
       for (const it of filled) html += `<br>自動で装備：<span class="t${it.tier}">${escapeHtml(itemDisplayName(it))}</span>`;
     }
+    const recovered = G.bag.filter(it => G.recovered.includes(it.uid));
+    if (S.autoSortie || S.autoSynth) {
+      reclaimed = reclaimGear(recovered);
+      for (const c of reclaimed) html += `<br>取り戻した装備に持ち替え：${escapeHtml(itemDisplayName(c.from))} → <span class="t${c.to.tier}">${escapeHtml(itemDisplayName(c.to))}</span>（前の装備は所持品へ）`;
+    }
     if (S.autoSynth && S.autoSortie) {
-      upgrades = autoUpgrade(G.bag, filled);
+      upgrades = autoUpgrade(G.bag, [...filled, ...reclaimed.map(c => c.to)]);
       for (const c of upgrades) html += `<br>装備を持ち替え：${escapeHtml(itemDisplayName(c.from))} → <span class="t${c.to.tier}">${escapeHtml(itemDisplayName(c.to))}</span>（前の装備はロックして倉庫へ）`;
     }
     if (S.autoSynth) {
-      const res = autoSynth(G.bag);
+      const res = autoSynth(G.bag, recovered);
       for (const d of res.done) html += `<br>自動合成：<span class="t${d.base.tier}">${escapeHtml(itemDisplayName(d.base))}</span>（素材${d.n}個）`;
       synthShort = res.short;
     }
@@ -256,11 +262,13 @@ function finishSortie() {
   hideOverlay();
   showCastle();
   for (const it of filled) showToast(`${it.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(it)}」を自動で装備しました`, 'good', 4000);
+  for (const c of reclaimed) showToast(`取り戻した${c.to.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(c.to)}」に持ち替えました`, 'good', 4000);
   for (const c of upgrades) {
     showToast(`より強い${c.to.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(c.to)}」に持ち替えました（前の装備は倉庫へ）`, 'good', 4000);
   }
   if (synthShort) showToast(`お金が足りず、拾った装備${synthShort}個を自動合成できませんでした`, 'bad', 4000);
   if (type === 'good' && S.autoSortie) startAutoSortieCountdown();
+  if (type === 'good') showGearTip();
 }
 
 // ---------- 出現 ----------
