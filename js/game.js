@@ -233,7 +233,13 @@ function finishSortie() {
       S.lastDeath = G.deathReport;
       html += '<br><button class="report-btn" data-report>倒れた原因とアドバイスを聞く</button>';
     }
-    if (S.autoSortie) html += '<br>倒れたため、連続出撃はこの回だけ止めました。装備を整えてから出撃しましょう。';
+    if (S.autoSortie) {
+      // 素手のまま出撃しないように、所持品の装備を身につけてから連続出撃をOFFにする
+      filled = autoEquipEmpty();
+      for (const it of filled) html += `<br>自動で装備：<span class="t${it.tier}">${escapeHtml(itemDisplayName(it))}</span>`;
+      S.autoSortie = false;
+      html += '<br>倒れたため、連続出撃をOFFにしました。装備を整えてから出撃しましょう。';
+    }
   }
   if (G.slotUp) html += `<br><span class="pet-line">連れ歩けるペットの枠が増えました（${G.slotUp}匹まで）</span>`;
   if (G.tamed.length) html += `<br>仲間になったペット：<span class="pet-line">${G.tamed.map(escapeHtml).join('、')}</span>`;

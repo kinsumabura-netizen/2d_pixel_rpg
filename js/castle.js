@@ -46,6 +46,30 @@ function showInvGuide() {
   panel.before(tip);
 }
 
+// 「所持品」と「フィルタ」のパネルを開いて印を付ける
+function openGearPanels() {
+  cancelAutoSortie(); // 整理している間に出撃しないように、この回の自動出撃は止める
+  for (const id of ['inv-panel', 'filter-panel']) {
+    const panel = $('#' + id);
+    panelFolders[id](false);
+    panel.classList.add('guide-mark');
+    panel.addEventListener('pointerdown', () => panel.classList.remove('guide-mark'), { once: true });
+  }
+  saveFoldState();
+  $('#inv-panel').scrollIntoView({ block: 'start' });
+}
+
+// 所持品がこの数を超えている間は、画面の上に赤く表示して整理を促す
+const INV_WARN_COUNT = 100;
+function renderInvWarn() {
+  const box = $('#inv-warn'), n = S.inv.length;
+  box.classList.toggle('hidden', n <= INV_WARN_COUNT);
+  if (n <= INV_WARN_COUNT) return;
+  box.innerHTML = `<b>所持品が多すぎます</b><span>${n}個溜まっています。いらない装備を売りましょう。</span><button class="sub-btn">所持品とフィルタを開く</button>`
+    + '<small>今ある装備は「所持品」の「まとめて売却」で一度に売れます。「フィルタ」の「装備の自動売却」を設定すると、弱い装備は拾った時に自動で売却されます。</small>';
+  box.querySelector('button').onclick = openGearPanels;
+}
+
 // 所持品に装備が溜まってきたら一度だけ、まとめて売却とフィルタ（自動売却）を教える
 const GEAR_TIP_COUNT = 20;
 function showGearTip() {
@@ -55,17 +79,7 @@ function showGearTip() {
   saveGame();
   gameConfirm(`所持品に装備が${n}個溜まっています。\n\n`
     + '【今ある装備】「所持品」の「まとめて売却」で、いらない装備を一度に売れます。残したい装備は、先に「ロック」しておくと安心です。\n\n'
-    + '【これから拾う装備】「フィルタ」の「装備の自動売却」を設定すると、弱い装備は拾った時に自動で売却されます。', () => {
-    cancelAutoSortie(); // 整理している間に出撃しないように、この回の自動出撃は止める
-    for (const id of ['inv-panel', 'filter-panel']) {
-      const panel = $('#' + id);
-      panelFolders[id](false);
-      panel.classList.add('guide-mark');
-      panel.addEventListener('pointerdown', () => panel.classList.remove('guide-mark'), { once: true });
-    }
-    saveFoldState();
-    $('#inv-panel').scrollIntoView({ block: 'start' });
-  }, { okLabel: '所持品とフィルタを開く', cancelLabel: 'あとで' });
+    + '【これから拾う装備】「フィルタ」の「装備の自動売却」を設定すると、弱い装備は拾った時に自動で売却されます。', openGearPanels, { okLabel: '所持品とフィルタを開く', cancelLabel: 'あとで' });
 }
 
 function hideInvGuide() {
@@ -76,6 +90,7 @@ function hideInvGuide() {
 
 function renderCastle() {
   renderGoal();
+  renderInvWarn();
   renderAutoToggles();
   renderMessage();
   renderRecords();
@@ -500,6 +515,7 @@ function lockBtn(it) {
 function commitItems() {
   saveGame();
   renderGoal();
+  renderInvWarn();
   renderRecords();
   renderEquip();
   renderSynth();
