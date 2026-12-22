@@ -779,9 +779,9 @@ function renderFilter() {
   ecb.type = 'checkbox';
   ecb.checked = !!f.keepEgo;
   ecb.onchange = () => { f.keepEgo = ecb.checked; saveGame(); };
-  ego.append(ecb, el('span', '', 'エゴの付いた装備は素材にしない'));
+  ego.append(ecb, el('span', '', '能力の付いた装備は素材にしない'));
   box.appendChild(ego);
-  box.appendChild(el('p', 'hint', 'チェックすると、自動合成でエゴの付いた武器・防具を素材に使わず、所持品に残します（毛皮のコート・耐火のマントにもともと付く「防寒」「耐熱」はエゴ付きに数えません）。手で合成する時は、これまでどおり素材に選べます。'));
+  box.appendChild(el('p', 'hint', 'チェックすると、自動合成で能力の付いた武器・防具を素材に使わず、所持品に残します（毛皮のコート・耐火のマントにもともと付く「防寒」「耐熱」は能力付きに数えません）。手で合成する時は、これまでどおり素材に選べます。'));
 
   if (!knowsTaming()) return;
   box.appendChild(el('h3', '', '仲間にするペット'));
