@@ -81,7 +81,7 @@ function sortieSnapshot() {
   return {
     v: SORTIE_SNAP_V, x: p.x, y: p.y, hp: p.hp, status: G.status,
     bag: G.bag, gold: G.gold, kills: G.kills, maxLv: G.maxLv, pattern: G.pattern, left: G.left,
-    pileTaken: G.pileTaken, revived: !!G.revived, tamed: G.tamed, autoSold: G.autoSold, bossDown: G.bossDown, slotUp: G.slotUp || 0, time: G.time, weak: G.weak, abyss: !!G.abyss,
+    pileTaken: G.pileTaken, revived: !!G.revived, tamed: G.tamed, autoSold: G.autoSold, bossDown: G.bossDown, slotUp: G.slotUp || 0, time: G.time, weak: G.weak, recovered: G.recovered, abyss: !!G.abyss,
     pets: G.pets.map(pt => ({ x: pt.x, y: pt.y, hp: pt.hp, dead: pt.dead })),
   };
 }
@@ -126,7 +126,7 @@ function buildSortie(snap) {
     left: false, pattern: 'A', activeRule: -1, target: null, time: 0,
     spawnT: 0, zoneT: 0, zoneLv: 1, maxLv: 1, kills: 0, saveT: 3, hudT: 0,
     hudDirty: true, logDirty: true, ending: null,
-    gold: 0, status: newStatus(), tickT: 1, regenT: 3, pileTaken: false, revived: false, roam: null, tamed: [], autoSold: 0,
+    gold: 0, status: newStatus(), tickT: 1, regenT: 3, pileTaken: false, recovered: [], revived: false, roam: null, tamed: [], autoSold: 0,
     hits: [], lastHit: null, poisoner: null, deathReport: null,
     env: infoAt(sx, sy), curSpeed: st.speed, speedMul: 1,
     bossDown: {}, // この出撃で倒したボス（城に戻ると復活する）
@@ -135,15 +135,15 @@ function buildSortie(snap) {
     Object.assign(G, {
       bag: snap.bag, gold: snap.gold, kills: snap.kills, maxLv: snap.maxLv, pattern: snap.pattern, left: snap.left,
       pileTaken: snap.pileTaken, revived: !!snap.revived, tamed: snap.tamed, autoSold: snap.autoSold, bossDown: snap.bossDown, time: snap.time,
-      status: Object.assign(newStatus(), snap.status), zoneLv: G.env.lv, weak: !!snap.weak,
+      status: Object.assign(newStatus(), snap.status), zoneLv: G.env.lv, weak: !!snap.weak, recovered: snap.recovered || [],
     });
     if (snap.slotUp) G.slotUp = snap.slotUp;
     if (snap.abyss) G.abyss = true;
   }
-  if (S.pile) G.items.push({ isItem: true, pile: true, x: S.pile.x, y: S.pile.y, bob: 0, _d: 0 });
+  for (const l of S.piles) G.items.push({ isItem: true, pile: l, x: l.x, y: l.y, bob: 0, _d: 0 });
   // 序盤で倒れて落とした遺失物がある間は、この出撃中ずっと序盤のエリアに弱い敵しか現れない（拾った後も持ち帰るまで続く）。
   // 取り戻しやすくするための手加減なので、プレイヤーには知らせない
-  if (!snap) G.weak = !!(S.pile && S.pile.weak);
+  if (!snap) G.weak = S.piles.some(l => l.weak);
   G.pets = S.pets.map((sp, i) => {
     const ps = snap && snap.pets && snap.pets[i];
     const pt = spawnPet(sp, ps ? ps.x : G.player.x - 14 - i * 10, ps ? ps.y : G.player.y + (i % 2 ? 6 : 0));
@@ -216,10 +216,12 @@ function finishSortie() {
     }
   } else {
     type = 'bad';
-    const dropped = applyDeath(G.deathX, G.deathY);
+    const recovered = G.bag.filter(it => G.recovered.includes(it.uid));
+    const lost = G.bag.length - recovered.length;
+    const dropped = applyDeath(G.deathX, G.deathY, recovered);
     html = escapeHtml(r === 'giveup' ? 'あきらめて城に戻りました（倒れた扱い）。' : '力尽きて倒れてしまいました…');
-    if (dropped.length) html += '<br>装備していたアイテムは倒れた場所に落としました。回収しに行きましょう。';
-    if (G.bag.length) html += `<br>拾ったアイテム${G.bag.length}個は失われました。`;
+    if (dropped.length) html += `<br>装備していたアイテム${recovered.length ? 'と、回収した遺失物' : ''}は倒れた場所に落としました。回収しに行きましょう。`;
+    if (lost) html += `<br>拾ったアイテム${lost}個は失われました。`;
     if (G.gold) html += `<br>手に入れたお金${G.gold}ゴールドは失われました。`;
     if (G.deathReport) {
       S.lastDeath = G.deathReport;
@@ -573,7 +575,8 @@ function doAction(act, target, dt) {
     return true;
   }
   if (act === 'pile') {
-    const pile = G.items.find(it => it.pile && !it.taken);
+    // 何か所もある時は、一番近い遺失物へ向かう
+    const pile = G.items.filter(it => it.pile && !it.taken).sort((a, b) => a._d - b._d)[0];
     if (!pile) return false;
     G.target = pile;
     moveToward(pile.x, pile.y, dt, 0);
@@ -1247,9 +1250,10 @@ function bagGearCount() { return G.bag.filter(it => it.kind !== 'tool').length; 
 function pickup(it) {
   it.taken = true;
   if (it.pile) {
-    const items = S.pile ? S.pile.items : [];
+    const items = it.pile.items;
     G.bag.push(...items);
-    S.pile = null;
+    G.recovered.push(...items.map(x => x.uid));
+    S.piles = S.piles.filter(l => l !== it.pile);
     G.pileTaken = true;
     addLog(`遺失物を回収した（${items.length}個）`);
     addText(it.x, it.y - 12, '遺失物を回収！', '#ffd23f');
@@ -1754,7 +1758,9 @@ function renderOverlayText(scr, visible) {
   ctx.globalAlpha = 1;
 
   drawEdgeArrow(ctx, scr, CASTLE_X, CASTLE_Y, '城', '#ffffff');
-  if (S.pile) drawEdgeArrow(ctx, scr, S.pile.x, S.pile.y, '遺失物', '#ffd23f');
+  // 遺失物が何か所もある時は、一番近いものだけを矢印で示す（すべての場所はミニマップに出る）
+  const pile = [...S.piles].sort((a, b) => wdist(G.player.x, G.player.y, a.x, a.y) - wdist(G.player.x, G.player.y, b.x, b.y))[0];
+  if (pile) drawEdgeArrow(ctx, scr, pile.x, pile.y, '遺失物', '#ffd23f');
 }
 
 function drawEdgeArrow(ctx, scr, x, y, label, color) {
@@ -1829,9 +1835,9 @@ function updateHud() {
   const mm = mmctx;
   mm.drawImage(getMinimapBase(), 0, 0);
   const k = MINIMAP_SIZE / WORLD;
-  if (S.pile && Math.sin(G.time * 6) > -0.3) {
-    mm.fillStyle = OUTLINE; mm.fillRect(S.pile.x * k - 4, S.pile.y * k - 4, 8, 8);
-    mm.fillStyle = '#ffd23f'; mm.fillRect(S.pile.x * k - 3, S.pile.y * k - 3, 6, 6);
+  for (const l of Math.sin(G.time * 6) > -0.3 ? S.piles : []) {
+    mm.fillStyle = OUTLINE; mm.fillRect(l.x * k - 4, l.y * k - 4, 8, 8);
+    mm.fillStyle = '#ffd23f'; mm.fillRect(l.x * k - 3, l.y * k - 3, 6, 6);
   }
   mm.strokeStyle = 'rgba(255,255,255,0.6)';
   mm.strokeRect(p.x * k - VW * k / 2, p.y * k - VH * k / 2, VW * k, VH * k);

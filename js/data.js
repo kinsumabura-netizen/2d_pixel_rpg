@@ -147,7 +147,7 @@ function syncTrophies() {
   for (let lv = 2; lv <= S.stats.maxLv; lv++) if (AREA_TROPHY_NAMES[lv]) earnTrophy(`area_${lv}`);
   for (const key of Object.keys(S.bossFirst || {})) earnTrophy(`boss_${key}`);
   if (S.pets.length || (S.ranch && S.ranch.pets.length)) earnTrophy('tame');
-  const gear = [S.equip.weapon, S.equip.armor, ...S.inv, ...S.storage, ...(S.pile ? S.pile.items : [])].filter(it => it && it.kind !== 'tool');
+  const gear = [S.equip.weapon, S.equip.armor, ...S.inv, ...S.storage, ...pileItems()].filter(it => it && it.kind !== 'tool');
   if (gear.some(it => it.synth > 0)) earnTrophy('synth');
   for (const it of gear) itemTrophies(it, earnTrophy);
 }
@@ -188,9 +188,12 @@ function toolSlotFor(base) { return TOOL_SLOT_BASES.indexOf(base); }
 function emptyTools() { return TOOL_SLOT_BASES.map(() => null); }
 
 // 所持品にある帰還の巻物・不死鳥の羽を、それぞれの道具欄へまとめて入れる（ロック中のものも入れる）
+// すべての遺失物の中身
+function pileItems() { return S.piles.flatMap(l => l.items); }
+
 // 持っている道具の合計数（上限の判定用）。出撃中は拾った袋の中も数える
 function ownedToolCount(base) {
-  const lists = [S.equip.tools, S.inv, S.storage, S.pile ? S.pile.items : []];
+  const lists = [S.equip.tools, S.inv, S.storage, ...S.piles.map(l => l.items)];
   if (typeof G !== 'undefined' && G && G.bag) lists.push(G.bag);
   let n = 0;
   for (const list of lists) for (const it of list) if (it && it.kind === 'tool' && it.base === base) n += it.count;
@@ -216,7 +219,7 @@ function trimToolCaps() {
     let over = ownedToolCount(base) - max;
     if (over <= 0) continue;
     S.gold += over * TOOL_DEFS[base].price;
-    for (const list of [S.storage, S.inv, S.pile ? S.pile.items : [], S.equip.tools]) {
+    for (const list of [S.storage, S.inv, ...S.piles.map(l => l.items), S.equip.tools]) {
       for (let i = list.length - 1; i >= 0 && over > 0; i--) {
         const it = list[i];
         if (!it || it.kind !== 'tool' || it.base !== base) continue;
@@ -585,7 +588,7 @@ function markDefeated(idx) { S.defeated[idx] = 1; }
 
 // 魔王のムチ（ティア11のムチ）を一度でも手にしたら、ペットのフィルタにボスも出す（手放しても出したまま）
 function knowsBossTaming() {
-  if (!S.bossWhip && [S.equip.weapon, ...S.inv, ...S.storage, ...(S.pile ? S.pile.items : [])]
+  if (!S.bossWhip && [S.equip.weapon, ...S.inv, ...S.storage, ...pileItems()]
     .some(it => it && it.base === 'whip' && it.tier >= BOSS_TAME_TIER)) S.bossWhip = true;
   return !!S.bossWhip;
 }
@@ -799,7 +802,7 @@ function ruleIssue(rule, equip, pat) {
   if (act === 'attack' && cond.startsWith('pet_')) {
     return 'ペットは攻撃できないため、この行は無視されます';
   }
-  if (act === 'pile' && !S.pile) {
+  if (act === 'pile' && !S.piles.length) {
     return '遺失物が無いため、この行は無視されます';
   }
   if (act.startsWith('tool_')) {
@@ -815,7 +818,8 @@ function defaultRules(k) {
   if (k === 'A') {
     return [
       { cond: 'revived', act: 'pat_R' },
-      { cond: 'hp_le_50', act: 'pat_R' },
+      { cond: 'hp_le_50', act: 'tool_0' }, // 回復薬（使い切った時は無視される）
+      { cond: 'hp_le_30', act: 'pat_R' },
       { cond: 'area_ge_3', act: 'pat_B' }, // Lv3のエリアに着いたら、その周辺を散策するパターンBへ
       { cond: 'items_ge_5', act: 'pat_R' },
       { cond: 'pile_taken', act: 'pat_R' },
@@ -832,7 +836,8 @@ function defaultRules(k) {
   if (k === 'B') {
     return [
       { cond: 'revived', act: 'pat_R' },
-      { cond: 'hp_le_50', act: 'pat_R' },
+      { cond: 'hp_le_50', act: 'tool_0' }, // 回復薬（使い切った時は無視される）
+      { cond: 'hp_le_30', act: 'pat_R' },
       { cond: 'items_ge_5', act: 'pat_R' },
       { cond: 'pile_taken', act: 'pat_R' },
       { cond: 'inrange', act: 'attack' },
@@ -913,7 +918,7 @@ function newSave() {
     equip: { weapon: null, armor: null, tools: emptyTools() },
     inv: [],
     storage: [],
-    pile: null,
+    piles: [], // 倒れた場所に残っている遺失物（{ x, y, items, weak }）。回収するまで何か所でも残る
     pets: [], // 連れ歩くペット（最大 petSlots() 匹）
     bossFirst: {}, // 一度でも倒したボス（LAIRS の key → true）。連れ歩き枠が増える
     ranch: null,
@@ -972,11 +977,11 @@ function migrateTools() {
   for (const list of [S.inv, S.storage]) {
     for (const it of list.filter(gone)) { refund(it); list.splice(list.indexOf(it), 1); }
   }
-  if (S.pile) {
-    S.pile.items.filter(gone).forEach(refund);
-    S.pile.items = S.pile.items.filter(it => !gone(it));
-    if (!S.pile.items.length) S.pile = null;
+  for (const l of S.piles) {
+    l.items.filter(gone).forEach(refund);
+    l.items = l.items.filter(it => !gone(it));
   }
+  S.piles = S.piles.filter(l => l.items.length);
   const tools = S.equip.tools;
   if (tools[0] && tools[0].base === 'potion' && tools[0].name === 'ポーション') return;
   // 回復系の道具を使っていたタスクは道具1（回復薬）へ、道具1にあった他の道具は空き枠へ移す
@@ -1047,7 +1052,7 @@ function migrateMapSize() {
     p.x = wrap(CASTLE_X + dx);
     p.y = wrap(CASTLE_Y + dy);
   };
-  move(S.pile);
+  S.piles.forEach(move);
   move(S.sortie);
 }
 
@@ -1062,6 +1067,9 @@ function loadGame() {
       S = s;
       if (typeof S.gold !== 'number') S.gold = 0;
       if (!Array.isArray(S.storage)) S.storage = [];
+      // 旧データ：最新の1か所だけだった遺失物（S.pile）を配列へ
+      if (!Array.isArray(S.piles)) S.piles = S.pile ? [S.pile] : [];
+      delete S.pile;
       // 旧データ：1匹だけだった連れ歩きのペット（S.pet）を配列へ
       if (!Array.isArray(S.pets)) S.pets = S.pet ? [S.pet] : [];
       delete S.pet;
@@ -1083,7 +1091,7 @@ function loadGame() {
         delete S.rules;
       }
       // 廃止したエゴ（範囲攻撃など）を所持品・装備・遺失物から取り除く
-      const owned = [...S.inv, ...S.storage, S.equip.weapon, S.equip.armor, ...(S.pile ? S.pile.items : [])];
+      const owned = [...S.inv, ...S.storage, S.equip.weapon, S.equip.armor, ...pileItems()];
       for (const it of owned) if (it && it.egos) it.egos = it.egos.filter(e => EGO_DEFS[e]);
       // 廃止した中間の方角（北北東など）は時計回りに隣の8方位へ寄せる
       for (const r of allRules()) {
@@ -1097,7 +1105,7 @@ function loadGame() {
       // 旧データ：上限なく伸びていた合成による移動速度を、新しい上限まで戻す
       if (!(S.spdV >= 1)) {
         S.spdV = 1;
-        const armors = [...S.inv, ...S.storage, S.equip.armor, ...(S.pile ? S.pile.items : [])];
+        const armors = [...S.inv, ...S.storage, S.equip.armor, ...pileItems()];
         for (const it of armors) if (it && it.kind === 'armor') it.spd = Math.min(it.spd, ARMOR_BASES[it.base].spd + 0.1);
       }
       migrateMapSize();
@@ -1135,13 +1143,14 @@ function equippedList() {
   return [S.equip.weapon, S.equip.armor, ...S.equip.tools.slice(1)].filter(Boolean);
 }
 
-// 倒れた扱い：装備は現在地にドロップ（最新の1か所のみ保持）、持ち帰り前の入手品とお金は消滅。回復薬は落とさず補充される
+// 倒れた扱い：装備は現在地にドロップ（前の遺失物も残る）、持ち帰り前の入手品とお金は消滅。回復薬は落とさず補充される
 // 序盤（このLv以下のエリア）で倒れた時は、遺失物を持ち帰るまで弱い敵しか現れないようにして、取り戻しやすくする
 const WEAK_PILE_LV = 3;
 
-function applyDeath(x, y) {
-  const dropped = equippedList();
-  if (dropped.length) S.pile = { x, y, items: dropped, weak: infoAt(x, y).lv <= WEAK_PILE_LV };
+// recovered: この出撃で回収してまだ持ち帰っていない遺失物の中身。失わずに、もう一度落とす
+function applyDeath(x, y, recovered = []) {
+  const dropped = [...equippedList(), ...recovered];
+  if (dropped.length) S.piles.push({ x, y, items: dropped, weak: infoAt(x, y).lv <= WEAK_PILE_LV });
   S.equip = { weapon: null, armor: null, tools: [S.equip.tools[0], ...emptyTools().slice(1)] };
   refillPotion();
   S.stats.deaths++;

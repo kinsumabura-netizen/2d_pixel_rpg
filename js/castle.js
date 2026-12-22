@@ -534,13 +534,16 @@ function renderEquip() {
   });
 
   const pile = $('#pile-info');
-  if (S.pile) {
-    const dx = wdelta(CASTLE_X, S.pile.x), dy = wdelta(CASTLE_Y, S.pile.y);
-    const steps = Math.round(Math.hypot(dx, dy) / TILE);
-    const info = infoAt(S.pile.x, S.pile.y);
+  if (S.piles.length) {
+    const row = l => {
+      const dx = wdelta(CASTLE_X, l.x), dy = wdelta(CASTLE_Y, l.y);
+      const steps = Math.round(Math.hypot(dx, dy) / TILE);
+      const info = infoAt(l.x, l.y);
+      return `<b>遺失物あり</b>：城から${dirName(dx, dy)}へ約${steps}歩（Lv${info.lv} ${BIOMES[info.biome].name}）<br>`
+        + `<small>${l.items.map(itemNameHtml).join('、')}</small>`;
+    };
     pile.className = 'pile';
-    pile.innerHTML = `<img src="${iconUrl('bag')}" alt=""><div><b>遺失物あり</b>：城から${dirName(dx, dy)}へ約${steps}歩（Lv${info.lv} ${BIOMES[info.biome].name}）<br>` +
-      `<small>${S.pile.items.map(itemNameHtml).join('、')}</small><br><small class="muted">※次に倒れると、この遺失物は新しいものに置き換わります</small></div>`;
+    pile.innerHTML = `<img src="${iconUrl('bag')}" alt=""><div>${S.piles.map(row).join('<br>')}</div>`;
   } else {
     pile.className = 'hidden';
     pile.innerHTML = '';
@@ -1424,7 +1427,7 @@ const GOALS = [
   },
   {
     text: 'Lv5のエリアまで行こう',
-    hint: '「行動タスク」の見出し（▶ 開く）を押してパネルを開き、パターンAの「今いるエリアがLv3以上 → パターンBの行動を開始する」をLv5に変えると、Lv5のエリアまで進んでから散策します。パターンA・Bの「HPが50%以下 → 帰城」の割合を上げると、遠くでも安全に帰れます。',
+    hint: '「行動タスク」の見出し（▶ 開く）を押してパネルを開き、パターンAの「今いるエリアがLv3以上 → パターンBの行動を開始する」をLv5に変えると、Lv5のエリアまで進んでから散策します。パターンA・Bの「HPが30%以下 → 帰城」の割合を上げると、遠くでも安全に帰れます。',
     done: () => S.stats.maxLv >= 5,
   },
   {
