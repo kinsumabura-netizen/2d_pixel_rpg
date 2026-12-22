@@ -619,6 +619,7 @@ function renderPet() {
   if (!S.pets.length && !S.ranchUnlocked) { box.className = 'hidden'; box.innerHTML = ''; return; }
   box.className = '';
   box.innerHTML = '';
+  if (S.pets.length) box.appendChild(arenaEntry());
   if (slots > 1) box.appendChild(el('p', 'hint', `連れ歩けるペット：${S.pets.length} / ${slots}匹（条件「ペットとの距離」や、ペットをターゲットにした行動は、一番近いペットが対象になります）`));
   for (let i = 0; i < Math.max(slots, S.pets.length); i++) {
     const label = slots > 1 ? `ペット${i + 1}` : 'ペット';
@@ -639,6 +640,17 @@ function renderPet() {
     btns.appendChild(releaseBtn(pet, () => { S.pets.splice(S.pets.indexOf(pet), 1); }));
     box.appendChild(row);
   }
+}
+
+// ペットアリーナの入口（連れ歩いているペットが1匹以上いる時だけ）
+function arenaEntry() {
+  const wrap = el('div', 'arena-entry');
+  const b = el('button', 'primary', 'ペットアリーナで戦わせる');
+  b.title = '連れ歩いているペットだけで、だんだん強くなる敵の波と戦います。勇者は観戦するだけで、負けても失うものはありません';
+  b.onclick = startArena;
+  wrap.appendChild(b);
+  wrap.appendChild(el('span', 'muted', S.arena.best ? ` 最高記録：ウェーブ${S.arena.best}` : ' ペットだけで敵の波に挑みます'));
+  return wrap;
 }
 
 function buildRanch() {

@@ -11,7 +11,7 @@ function frame(now) {
     if (G.ending) {
       G.ending.t += dt;
       updateFx(dt);
-      if (G.ending.t > 1.8) finishSortie();
+      if (G.ending.t > 1.8) { if (G.arena) finishArena(); else finishSortie(); }
     } else if (gameSpeed > 0 && !confirmOpen) {
       acc += dt * gameSpeed;
       let n = 0;
@@ -73,12 +73,18 @@ function init() {
   $('#hud-taskbar').onclick = toggleRules;
   $('#hud-rules').onclick = () => { if ($('#hud').classList.contains('rules-open')) toggleRules(); };
   $('#go-home').onclick = () => {
-    if (!G || G.ending || G.pattern === 'R') return;
+    if (!G || G.ending || G.arena || G.pattern === 'R') return;
     if (!enabledRules('R').length) { gameAlert('帰城の有効なタスクが1つもないため、切り替えられません。'); return; }
     switchPattern('R');
   };
   $('#giveup').onclick = () => {
     if (!G || G.ending) return;
+    if (G.arena) {
+      gameConfirm('試合をやめて城に戻りますか？\nここまでのペットの成長と記録は残ります。', () => {
+        if (G && !G.ending) endArena('leave');
+      }, { okLabel: '退場する' });
+      return;
+    }
     gameConfirm('あきらめて城に戻りますか？\n倒れた扱いになり、装備はこの場所に落とし、拾ったアイテムは失われます。', () => {
       if (G && !G.ending) endSortie('giveup');
     }, { okLabel: 'あきらめる', danger: true });

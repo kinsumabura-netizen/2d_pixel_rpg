@@ -105,7 +105,7 @@ function keyItemHint() {
 function isResumable(snap) { return !!snap && snap.v === SORTIE_SNAP_V; }
 
 function saveSortie() {
-  if (!G || G.ending) return;
+  if (!G || G.ending || G.arena) return;
   S.sortie = sortieSnapshot();
   saveGame();
 }
@@ -422,6 +422,7 @@ function bossDefeated(e) {
 
 // ---------- 更新 ----------
 function update(dt) {
+  if (G.arena) { updateArena(dt); return; }
   const p = G.player;
   G.time += dt;
   G.zoneT -= dt;
@@ -794,6 +795,13 @@ function damageEnemy(e, dmg, crit, color) {
   e.chasing = true;
   addText(e.x, e.y - 14, crit ? `会心！${dmg}` : String(dmg), crit ? '#ffd23f' : (color || '#ffffff'));
   if (e.hp <= 0 && !e.dead && e.d.next) { transformBoss(e); return; }
+  if (e.hp <= 0 && !e.dead && G.arena) {
+    // アリーナではお金・アイテムは落とさず、仲間にもならない
+    e.dead = true;
+    G.kills++;
+    G.fx.push({ type: 'puff', x: e.x, y: e.y - 4, t: 0, dur: 0.35 });
+    return;
+  }
   if (e.hp <= 0 && !e.dead) {
     e.dead = true;
     G.kills++;
@@ -889,7 +897,7 @@ function petDown(pet) {
   pet.dead = true;
   pet.target = null;
   G.fx.push({ type: 'puff', x: pet.x, y: pet.y - 4, t: 0, dur: 0.35 });
-  addLog(`ペットの${pet.data.name}は倒れて城に戻った`);
+  addLog(G.arena ? `ペットの${pet.data.name}は倒れた` : `ペットの${pet.data.name}は倒れて城に戻った`);
   G.hudDirty = true;
 }
 
@@ -939,8 +947,11 @@ function updatePet(pet, dt) {
     pet.breezeT -= dt;
     if (pet.breezeT <= 0) {
       pet.breezeT = BREEZE_TIME;
-      p.hp = Math.min(G.st.maxHp, p.hp + Math.max(1, Math.round(G.st.maxHp * BREEZE_PCT)));
-      addText(p.x, p.y - 20, '癒しの風', '#9affb0');
+      if (G.arena) addText(pet.x, pet.y - 20, '癒しの風', '#9affb0');
+      else {
+        p.hp = Math.min(G.st.maxHp, p.hp + Math.max(1, Math.round(G.st.maxHp * BREEZE_PCT)));
+        addText(p.x, p.y - 20, '癒しの風', '#9affb0');
+      }
       for (const o of alivePets()) o.hp = Math.min(o.maxHp, o.hp + Math.max(1, Math.round(o.maxHp * BREEZE_PCT)));
       G.fx.push({ type: 'revive', x: pet.x, y: pet.y - 5, t: 0, dur: 0.5 });
     }
@@ -950,7 +961,14 @@ function updatePet(pet, dt) {
   if (ps.abilities.includes('petRegen') && pet.hp < pet.maxHp) pet.hp = Math.min(pet.maxHp, pet.hp + pet.maxHp * 0.03 * dt);
   if (ps.heal) {
     const hero = { x: p.x, y: p.y, get hp() { return p.hp; }, set hp(v) { p.hp = v; }, maxHp: G.st.maxHp };
-    castHeal(pet, ps.heal, healAmount(ps.atk, ps.heal), [hero, ...alivePets()], dt);
+    castHeal(pet, ps.heal, healAmount(ps.atk, ps.heal), G.arena ? alivePets() : [hero, ...alivePets()], dt);
+  }
+  // アリーナでは勇者から離れても戦い続け、一番近い敵を狙う。敵がいなければ中央で待つ
+  if (G.arena) {
+    pet.target = arenaTargetFor(pet);
+    if (pet.target) { petFight(pet, pet.target, dt); return; }
+    movePet(pet, G.arena.cx, G.arena.cy, ps.speed, 20, dt);
+    return;
   }
   const dp = wdist(pet.x, pet.y, p.x, p.y);
   let tgt = pet.target;
@@ -964,24 +982,27 @@ function updatePet(pet, dt) {
     }
   }
   pet.target = tgt;
-  if (tgt) {
-    const dx = wdelta(pet.x, tgt.x), d = wdist(pet.x, pet.y, tgt.x, tgt.y);
-    if (ps.abilities.includes('breath') && pet.breathT <= 0 && d - pet.r - tgt.r <= BREATH_RANGE) {
-      if (Math.abs(dx) > 0.5) pet.face = dx > 0 ? 1 : -1;
-      petBreath(pet, tgt);
-    } else if (d - pet.r - tgt.r <= ps.range) {
-      if (Math.abs(dx) > 0.5) pet.face = dx > 0 ? 1 : -1;
-      if (pet.cd <= 0) petAttack(pet, tgt);
-    } else {
-      movePet(pet, tgt.x, tgt.y, ps.speed, pet.r + tgt.r + ps.range - 1, dt);
-    }
-    return;
-  }
+  if (tgt) { petFight(pet, tgt, dt); return; }
   movePet(pet, p.x, p.y, ps.speed, PET_FOLLOW, dt);
   pet.regenT -= dt;
   if (pet.regenT <= 0) {
     pet.regenT = 1;
     pet.hp = Math.min(pet.maxHp, pet.hp + Math.max(1, Math.round(pet.maxHp * 0.02)));
+  }
+}
+
+// 狙った敵へ近づいて攻撃する（届けばブレス、なければ普通の攻撃）
+function petFight(pet, tgt, dt) {
+  const ps = pet.st;
+  const dx = wdelta(pet.x, tgt.x), d = wdist(pet.x, pet.y, tgt.x, tgt.y);
+  if (ps.abilities.includes('breath') && pet.breathT <= 0 && d - pet.r - tgt.r <= BREATH_RANGE) {
+    if (Math.abs(dx) > 0.5) pet.face = dx > 0 ? 1 : -1;
+    petBreath(pet, tgt);
+  } else if (d - pet.r - tgt.r <= ps.range) {
+    if (Math.abs(dx) > 0.5) pet.face = dx > 0 ? 1 : -1;
+    if (pet.cd <= 0) petAttack(pet, tgt);
+  } else {
+    movePet(pet, tgt.x, tgt.y, ps.speed, pet.r + tgt.r + ps.range - 1, dt);
   }
 }
 
@@ -1292,7 +1313,8 @@ function enemyHeal(e, dt) {
 
 function updateEnemies(dt) {
   const p = G.player;
-  const playerSafe = wdist(p.x, p.y, CASTLE_X, CASTLE_Y) < SANCTUARY;
+  const arena = !!G.arena;
+  const playerSafe = !arena && wdist(p.x, p.y, CASTLE_X, CASTLE_Y) < SANCTUARY;
   for (const e of G.enemies) {
     if (e.dead) continue;
     e.cd -= dt;
@@ -1315,12 +1337,15 @@ function updateEnemies(dt) {
     if (e.d.heal) enemyHeal(e, dt);
     if (e.d.regen) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * e.d.regen * dt);
     // 勇者とペットのうち近い方を狙う
+    // アリーナでは観戦している勇者は狙われない
     let tx = p.x, ty = p.y, tr = PLAYER_R;
     const pet = nearestPet(e.x, e.y);
-    const atPet = !!pet && wdist(e.x, e.y, pet.x, pet.y) < wdist(e.x, e.y, p.x, p.y);
+    if (arena && !pet) continue;
+    const atPet = !!pet && (arena || wdist(e.x, e.y, pet.x, pet.y) < wdist(e.x, e.y, p.x, p.y));
     if (atPet) { tx = pet.x; ty = pet.y; tr = pet.r; }
     const dx = wdelta(e.x, tx), dy = wdelta(e.y, ty), d = Math.hypot(dx, dy) || 0.001;
-    if (playerSafe) e.chasing = false;
+    if (arena) e.chasing = true;
+    else if (playerSafe) e.chasing = false;
     else if (d < e.d.sight) e.chasing = true;
     else if (d > e.d.sight * 1.8) e.chasing = false;
     // ボスは奥地から出ない。勇者が離れたら祭壇へ戻り、戻っている間に傷を癒す
@@ -1357,7 +1382,7 @@ function updateEnemies(dt) {
 
     // 城の周囲には敵が入れない
     const cx = wdelta(CASTLE_X, e.x), cy = wdelta(CASTLE_Y, e.y), cd = Math.hypot(cx, cy);
-    if (cd < SANCTUARY) {
+    if (!arena && cd < SANCTUARY) {
       const k = SANCTUARY / (cd || 1);
       e.x = wrap(CASTLE_X + cx * k);
       e.y = wrap(CASTLE_Y + cy * k);
@@ -1381,10 +1406,11 @@ function updateEnemies(dt) {
       a.x = wrap(a.x - ux * push); a.y = wrap(a.y - uy * push);
       b.x = wrap(b.x + ux * push); b.y = wrap(b.y + uy * push);
     }
+    if (arena) continue;
     const dx = wdelta(p.x, a.x), dy = wdelta(p.y, a.y), d = Math.hypot(dx, dy) || 0.01, min = a.r + PLAYER_R;
     if (d < min) { a.x = wrap(p.x + dx / d * min); a.y = wrap(p.y + dy / d * min); }
   }
-  G.enemies = es.filter(e => !e.dead && (e.chasing || wdist(e.x, e.y, p.x, p.y) < 750));
+  G.enemies = es.filter(e => !e.dead && (arena || e.chasing || wdist(e.x, e.y, p.x, p.y) < 750));
 }
 
 function updateFx(dt) {
@@ -1413,6 +1439,7 @@ function render() {
   const visible = (sx, sy, m) => sx > -m && sx < VW + m && sy > -m && sy < VH + m;
 
   ctx.imageSmoothingEnabled = false;
+  if (G.arena) { renderArena(ctx, scr, visible); return; }
   drawTerrain(ctx, camX, camY, VW, VH);
 
   const [px, py] = scr(p.x, p.y);
@@ -1477,6 +1504,33 @@ function render() {
 
   G.hudT -= 1;
   if (G.hudT <= 0 || G.hudDirty || G.logDirty) { G.hudT = 6; updateHud(); }
+}
+
+// アリーナ：床・敵・ペット・観戦する勇者だけを描く
+function renderArena(ctx, scr, visible) {
+  drawArenaFloor(ctx, scr);
+  const list = [];
+  for (const e of G.enemies) {
+    const [sx, sy] = scr(e.x, e.y);
+    e._sx = sx; e._sy = sy;
+    list.push({ y: sy, draw: () => drawEnemy(ctx, e, sx, sy) });
+  }
+  for (const pet of G.pets) {
+    pet._sx = undefined;
+    if (pet.dead) continue;
+    const [sx, sy] = scr(pet.x, pet.y);
+    pet._sx = sx; pet._sy = sy;
+    list.push({ y: sy, draw: () => drawEnemy(ctx, pet, sx, sy) });
+  }
+  const sp = arenaSpectatorPos();
+  const [hx, hy] = scr(sp.x, sp.y);
+  list.push({ y: hy, draw: () => drawPlayer(ctx, hx, hy) });
+  list.sort((a, b) => a.y - b.y);
+  for (const o of list) o.draw();
+  for (const f of G.fx) drawFx(ctx, f, scr);
+  renderOverlayText(scr, visible);
+  G.hudT -= 1;
+  if (G.hudT <= 0 || G.hudDirty || G.logDirty) { G.hudT = 6; updateArenaHud(); }
 }
 
 function drawShadow(ctx, sx, sy, w) {
@@ -1741,6 +1795,7 @@ function renderOverlayText(scr, visible) {
   }
   ctx.globalAlpha = 1;
 
+  if (G.arena) return;
   drawEdgeArrow(ctx, scr, CASTLE_X, CASTLE_Y, '城', '#ffffff');
   if (S.pile) drawEdgeArrow(ctx, scr, S.pile.x, S.pile.y, '遺失物', '#ffd23f');
 }
@@ -1774,6 +1829,8 @@ function drawEdgeArrow(ctx, scr, x, y, label, color) {
 
 // ---------- HUD ----------
 function buildHud() {
+  $('#hud').classList.toggle('arena', !!G.arena);
+  $('#giveup').textContent = G.arena ? '退場する' : 'あきらめる';
   G.hudDirty = true;
   G.logDirty = true;
   document.querySelectorAll('#hud-controls [data-speed]').forEach(b => {
@@ -1897,4 +1954,5 @@ function resizeField() {
   fcv.width = Math.round(VW * SCALE * DPR); fcv.height = Math.round(VH * SCALE * DPR);
   fcv.style.width = VW * SCALE + 'px'; fcv.style.height = VH * SCALE + 'px';
   fctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (G && G.arena) arenaLayout();
 }

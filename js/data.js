@@ -141,11 +141,16 @@ const TROPHIES = [
   { id: 'ego', name: '掘り出し物', desc: 'エゴの付いた装備を手に入れた（毛皮のコート・耐火のマントにもともと付くエゴは除く）' },
   { id: 'tier10', name: 'オリハルコンの輝き', desc: '「オリハルコン」以上の装備を手に入れた' },
   { id: 'pureKing', name: '真の勇者', desc: '「破魔」「守護」の付いていない装備で魔境の王を倒した' },
+  // ペットアリーナの最高記録（arena.js の ARENA_TROPHIES と同じウェーブ数）
+  { id: 'arena_5', name: 'アリーナの挑戦者', desc: 'ペットアリーナでウェーブ5を突破した' },
+  { id: 'arena_10', name: 'アリーナの覇者', desc: 'ペットアリーナでウェーブ10を突破した' },
+  { id: 'arena_20', name: '伝説の調教師', desc: 'ペットアリーナでウェーブ20を突破した' },
 ];
 // トロフィーができる前のセーブ：すでに達成している分（最深Lv・倒したボス）を、お知らせなしで付ける
 function syncTrophies() {
   for (let lv = 2; lv <= S.stats.maxLv; lv++) if (AREA_TROPHY_NAMES[lv]) earnTrophy(`area_${lv}`);
   for (const key of Object.keys(S.bossFirst || {})) earnTrophy(`boss_${key}`);
+  for (const w of [5, 10, 20]) if (S.arena && S.arena.best >= w) earnTrophy(`arena_${w}`);
   if (S.pets.length || (S.ranch && S.ranch.pets.length)) earnTrophy('tame');
   const gear = [S.equip.weapon, S.equip.armor, ...S.inv, ...S.storage, ...(S.pile ? S.pile.items : [])].filter(it => it && it.kind !== 'tool');
   if (gear.some(it => it.synth > 0)) earnTrophy('synth');
@@ -931,6 +936,7 @@ function newSave() {
     mapTiles: MAP_TILES,
     foundLairs: {}, // 見つけた奥地の祭壇（LAIRS の key → true）
     trophies: {}, // 獲得したトロフィー（TROPHIES の id → 獲得した日時）
+    arena: { best: 0, plays: 0 }, // ペットアリーナ：突破したウェーブの最高記録と挑戦回数
     goalsDone: [], // 達成済みの目標（GOALS の文）。新しいデータでは最初の達成からお知らせする
     autoSortie: false, // 連続出撃
     autoSynth: false, // 自動合成
@@ -1076,6 +1082,7 @@ function loadGame() {
       if (!S.defeated) S.defeated = {};
       if (!S.foundLairs) S.foundLairs = {};
       if (!S.trophies) S.trophies = {};
+      if (!S.arena) S.arena = { best: 0, plays: 0 };
       syncTrophies();
       // 仲間にしたペットは倒したことがある扱い
       for (const pet of [...S.pets, ...(S.ranch ? S.ranch.pets : [])]) markDefeated(pet.idx);

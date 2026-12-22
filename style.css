@@ -554,3 +554,10 @@ button.big.charging {
 .evo-mark { color: #f2c230; margin-right: 2px; }
 .ability-line { color: #9affb0; }
 .evo-ready { color: #f2c230; font-weight: bold; }
+
+/* ペットアリーナ：勇者の操作に関係する表示を隠す */
+#hud.arena #hud-map, #hud.arena #hud-rules, #hud.arena #hud-taskbar, #hud.arena #hud-tools,
+#hud.arena #hud-effects, #hud.arena #go-home { display: none; }
+/* スマホではアリーナの円を広く見せるため、ログを隠す（ウェーブの始まり・突破は円の中に文字で出る） */
+@media (max-width: 759px) { #hud.arena #hud-log { display: none; } }
+.arena-entry { margin: 4px 0 8px; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; }
