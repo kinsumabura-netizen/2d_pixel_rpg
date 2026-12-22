@@ -84,19 +84,24 @@ function growMarks(it) {
 }
 
 const EGO_DEFS = {
-  vision: { name: '視界上昇', desc: '視界+40', kind: 'armor', w: 3 },
-  coldRes: { name: '防寒', desc: '「寒い」「凍傷」にならない', kind: 'armor', w: 3 },
-  heatRes: { name: '耐熱', desc: '「熱い」「熱中症」にならない', kind: 'armor', w: 3 },
-  flee: { name: '逃げ足', desc: '近くに敵がいると移動速度+30%', kind: 'armor', w: 3 },
-  regen: { name: '治癒', desc: '3秒ごとにHPを最大値の3%回復', kind: 'armor', w: 1 },
-  double: { name: '連撃', desc: '15%の確率でもう一度攻撃', kind: 'weapon', w: 3 },
-  venom: { name: '毒の刃', desc: '攻撃した敵を5秒間毒にする（毎秒、攻撃力の20%のダメージ）', kind: 'weapon', w: 3 },
-  slow: { name: '鈍足', desc: '攻撃した敵の移動速度を3秒間40%下げる', kind: 'weapon', w: 3 },
+  // val: 効果量。装備のティア1→10で直線的に [低, 高] へ強くなり、ティア11（魔王）はさらに1段上。desc はその効果量から説明文を作る
+  // val の無いエゴ（防寒・耐熱）は「なる／ならない」だけなので、ティアで変わらない
+  vision: { name: '視界上昇', val: [20, 60], desc: v => `視界+${Math.round(v)}`, kind: 'armor', w: 3 },
+  coldRes: { name: '防寒', desc: () => '「寒い」「凍傷」にならない', kind: 'armor', w: 3 },
+  heatRes: { name: '耐熱', desc: () => '「熱い」「熱中症」にならない', kind: 'armor', w: 3 },
+  flee: { name: '逃げ足', val: [0.15, 0.45], desc: v => `近くに敵がいると移動速度+${pctText(v)}`, kind: 'armor', w: 3 },
+  regen: { name: '治癒', val: [0.02, 0.05], desc: v => `3秒ごとにHPを最大値の${round1(v * 100)}%回復`, kind: 'armor', w: 1 },
+  double: { name: '連撃', val: [0.1, 0.25], desc: v => `${pctText(v)}の確率でもう一度攻撃`, kind: 'weapon', w: 3 },
+  venom: { name: '毒の刃', val: [0.1, 0.3], desc: v => `攻撃した敵を5秒間毒にする（毎秒、攻撃力の${pctText(v)}のダメージ）`, kind: 'weapon', w: 3 },
+  slow: { name: '鈍足', val: [0.25, 0.5], desc: v => `攻撃した敵の移動速度を3秒間${pctText(v)}下げる`, kind: 'weapon', w: 3 },
+  giant: { name: '巨人殺し', val: [0.15, 0.45], desc: v => `ボスとLv8以上の敵へのダメージ+${pctText(v)}`, kind: 'weapon', w: 3 },
+  freeze: { name: '凍結', val: [0.05, 0.15], desc: v => `${pctText(v)}の確率で、攻撃した敵を1秒間動けなくする（ボスは0.3秒）`, kind: 'weapon', w: 3 },
+  burn: { name: '火傷', val: [0.15, 0.4], desc: v => `攻撃した敵の攻撃力を4秒間${pctText(v)}下げる`, kind: 'weapon', w: 3 },
 };
 
 // ティアが高いほどエゴが付きやすい（ティア1で11%、ティア10で38%）。2つ目以降はその半分ずつの確率で追加
+// 数の上限は設けず、運が良ければその種類のエゴがすべて付く
 function egoChance(tier) { return 0.08 + 0.03 * tier; }
-const MAX_RANDOM_EGOS = 3;
 
 // 合成元のティアが高いほど合成の伸びが大きい（ティア1で×1.0、ティア10で×1.9）
 function synthTierMul(tier) { return 1 + 0.1 * (tier - 1); }
@@ -106,19 +111,77 @@ const TOOL_DEFS = {
   potion: { name: '回復薬', desc: 'HPを最大値の50%回復し、状態異常をすべて回復', use: 'potion', amount: 0.5, color: '#e04848', price: 0, fixed: true },
   scroll: { name: '帰還の巻物', desc: '使うと即座に城へ帰還', minLv: 2, use: 'return', price: 25 },
   // max: 持てる数の上限（道具欄・所持品・倉庫・遺失物・出撃中に拾った分の合計）
-  feather: { name: '不死鳥の羽', desc: '【自動発動】HPが0になった時、その場でHP全快で復活（3個まで持てる）', minLv: 4, use: 'passive', price: 150, max: 3 },
+  feather: { name: '不死鳥の羽', desc: '【自動発動】HPが0になった時、その場でHP全快で復活（3個まで持てる）', minLv: 4, use: 'passive', price: 250, max: 3 },
   // キーアイテム：火山・寒冷のボスだけが落とす（拾えるだけで道具欄には入れられない）。鍛冶屋で武器・防具に合成して使う
   keyW: { name: '紅蓮の竜核', desc: '炎竜王が落とす竜の心臓。鍛冶屋で武器に合成すると、魔境の王に本来のダメージを与えられるようになる', use: 'key', key: 'weapon', minLv: 99, price: 300, color: '#ff6a1f', glow: '#ffd23f' },
-  keyA: { name: '氷晶の護符', desc: '氷の巨人王が落とす護符。鍛冶屋で防具に合成すると、魔境の王の「滅びの波動」に耐えられるようになる', use: 'key', key: 'armor', minLv: 99, price: 300, color: '#4fb4f0', glow: '#ffffff' },
+  // 不浄の宝玉：魔境の王が落とす。破魔・守護の付いた装備に合成すると、その効果が外れる（key を持たないので破魔・守護にはならない）
+  purge: { name: '不浄の宝玉', desc: '魔境の王が落とす宝玉。鍛冶屋で「破魔」「守護」の付いた装備に合成すると、その効果を外せる', use: 'key', purge: true, minLv: 99, price: 300, color: '#f4f4ff', glow: '#ff9ad5' },
+  keyA: { name: '氷晶の護符', desc: '氷の巨人王が落とす護符。鍛冶屋で防具に合成すると、魔境の王の攻撃に耐えられるようになる', use: 'key', key: 'armor', minLv: 99, price: 300, color: '#4fb4f0', glow: '#ffffff' },
 };
 
-// キーアイテムを合成した武器・防具には印が付く
+// キーアイテムを合成した武器・防具の効果。名前には付けず、装備の「詳細」を開いた時に表示する
 const KEY_SYNTH_COST = 500;
-const KEYED_MARK = { weapon: '【破魔】', armor: '【守護】' };
+const KEY_RES = 1000; // 破魔の無い武器で魔境の王に与えるダメージは 1/KEY_RES（下限1）
+// ---------- トロフィー（実績） ----------
+// 条件を満たした時に1度だけ獲得する。S.trophies に id → 獲得した日時を記録する
+// エリア到達：そのLvのエリアに初めて入った時（id は area_2〜area_10）
+const AREA_TROPHY_NAMES = { 2: '一歩先へ', 3: '冒険者', 4: '開拓者', 5: '熟練の旅人', 6: '歴戦の勇士', 7: '秘境の探索者', 8: '魔境への道', 9: '果てを望む者', 10: '最深部到達' };
+// ボス討伐：そのボスを初めて倒した時（id は boss_<LAIRS の key>）
+const BOSS_TROPHIES = [
+  { key: 'cold', name: '氷河を砕く者', boss: '氷の巨人王' },
+  { key: 'hot', name: '竜殺し', boss: '炎竜王' },
+  { key: 'temperate', name: '魔王討伐', boss: '魔境の王' },
+];
+const TROPHIES = [
+  ...Object.keys(AREA_TROPHY_NAMES).map(lv => ({ id: `area_${lv}`, name: AREA_TROPHY_NAMES[lv], desc: `Lv${lv}のエリアに到達した` })),
+  ...BOSS_TROPHIES.map(b => ({ id: `boss_${b.key}`, name: b.name, desc: `${b.boss}を倒した` })),
+  { id: 'rules', name: '作戦家', desc: '行動タスクを変更した' },
+  { id: 'synth', name: '鍛冶の心得', desc: '装備を合成した' },
+  { id: 'tame', name: '仲間ができた', desc: '敵を仲間にした' },
+  { id: 'ego', name: '掘り出し物', desc: 'エゴの付いた装備を手に入れた（毛皮のコート・耐火のマントにもともと付くエゴは除く）' },
+  { id: 'tier10', name: 'オリハルコンの輝き', desc: '「オリハルコン」以上の装備を手に入れた' },
+  { id: 'pureKing', name: '真の勇者', desc: '「破魔」「守護」の付いていない装備で魔境の王を倒した' },
+];
+// トロフィーができる前のセーブ：すでに達成している分（最深Lv・倒したボス）を、お知らせなしで付ける
+function syncTrophies() {
+  for (let lv = 2; lv <= S.stats.maxLv; lv++) if (AREA_TROPHY_NAMES[lv]) earnTrophy(`area_${lv}`);
+  for (const key of Object.keys(S.bossFirst || {})) earnTrophy(`boss_${key}`);
+  if (S.pets.length || (S.ranch && S.ranch.pets.length)) earnTrophy('tame');
+  const gear = [S.equip.weapon, S.equip.armor, ...S.inv, ...S.storage, ...(S.pile ? S.pile.items : [])].filter(it => it && it.kind !== 'tool');
+  if (gear.some(it => it.synth > 0)) earnTrophy('synth');
+  for (const it of gear) itemTrophies(it, earnTrophy);
+}
+
+// くじで付いたエゴがあるか（防具に必ず付くエゴは数えない）
+function hasRandomEgo(it) {
+  const fixed = it.kind === 'armor' ? ARMOR_BASES[it.base].ego : null;
+  return itemEgos(it).some(e => e !== fixed);
+}
+// 手に入れた装備で取れるトロフィーを give(id) に渡す
+function itemTrophies(it, give) {
+  if (!it || (it.kind !== 'weapon' && it.kind !== 'armor')) return;
+  if (hasRandomEgo(it)) give('ego');
+  if (it.tier >= 10) give('tier10');
+}
+function hasTrophy(id) { return !!(S.trophies && S.trophies[id]); }
+// 新しく獲得したら true
+function earnTrophy(id) {
+  if (!S.trophies) S.trophies = {};
+  if (S.trophies[id]) return false;
+  S.trophies[id] = Date.now();
+  return true;
+}
+
 const KEYED_DESC = {
-  weapon: '破魔：魔境の王に本来のダメージを与えられる（無いとダメージが1/10000になる）',
-  armor: '守護：魔境の王の「滅びの波動」に耐えられる',
+  weapon: '破魔：魔境の王に本来のダメージを与えられる',
+  armor: '守護：魔境の王の攻撃に耐えられる',
 };
+// 城の市場で買える道具と値段（買った道具はそのまま道具欄に入る）
+const MARKET = [
+  { base: 'scroll', price: 100 },
+  { base: 'feather', price: 1000 },
+];
+
 // 道具欄は3つで固定：1は回復薬、2は帰還の巻物、3は不死鳥の羽
 const TOOL_SLOT_BASES = ['potion', 'scroll', 'feather'];
 function toolSlotFor(base) { return TOOL_SLOT_BASES.indexOf(base); }
@@ -132,6 +195,17 @@ function ownedToolCount(base) {
   let n = 0;
   for (const list of lists) for (const it of list) if (it && it.kind === 'tool' && it.base === base) n += it.count;
   return n;
+}
+
+// 上限まで持っている道具（地面に落ちていてまだ拾っていない分も数える）。上限に達した道具は敵が落とさない
+function toolAtCap(base) {
+  const max = TOOL_DEFS[base].max;
+  if (!max) return false;
+  let n = ownedToolCount(base);
+  if (typeof G !== 'undefined' && G && G.items) {
+    for (const it of G.items) if (!it.taken && it.item && it.item.kind === 'tool' && it.item.base === base) n += it.item.count;
+  }
+  return n >= max;
 }
 
 // 上限を超えて持っている道具を、倉庫→所持品→遺失物→道具欄の順に減らし、超えた分は売却額をお金にする
@@ -190,13 +264,28 @@ function rollEgos(kind, base, tier, allowRandom) {
   if (kind === 'armor' && ARMOR_BASES[base].ego) egos.push(ARMOR_BASES[base].ego);
   if (!allowRandom) return egos;
   let chance = egoChance(tier);
-  for (let n = 0; n < MAX_RANDOM_EGOS && Math.random() < chance; n++) {
+  while (Math.random() < chance) {
     const pool = Object.keys(EGO_DEFS).filter(k => EGO_DEFS[k].kind === kind && !egos.includes(k));
     if (!pool.length) break;
     egos.push(weightedChoice(pool, k => EGO_DEFS[k].w));
     chance /= 2;
   }
   return egos;
+}
+
+// エゴを n 個確定で付け、その上にくじで上乗せする（防具に必ず付くエゴは n に数えない）。
+// 上乗せのくじは、確定分の次（n+1個目）から始めた時と同じ確率：1つ目の確率の半分、そのまた半分…
+function addEgo(it) {
+  const pool = Object.keys(EGO_DEFS).filter(k => EGO_DEFS[k].kind === it.kind && !it.egos.includes(k));
+  if (!pool.length) return false;
+  it.egos.push(weightedChoice(pool, k => EGO_DEFS[k].w));
+  return true;
+}
+function guaranteedEgos(it, n) {
+  for (let i = 0; i < n; i++) addEgo(it);
+  let chance = egoChance(it.tier) / 2;
+  while (Math.random() < chance && addEgo(it)) chance /= 2;
+  return it;
 }
 
 function makeWeapon(base, tier, q = rollQuality(), allowEgo = true) {
@@ -235,7 +324,7 @@ function randomItem(lv, env) {
   else if (r < 0.3) tier += 1;
   else if (r < 0.33) tier += 2;
   tier = clamp(tier, 1, 10);
-  const tools = Object.keys(TOOL_DEFS).filter(b => !TOOL_DEFS[b].fixed && TOOL_DEFS[b].minLv <= lv);
+  const tools = Object.keys(TOOL_DEFS).filter(b => !TOOL_DEFS[b].fixed && TOOL_DEFS[b].minLv <= lv && !toolAtCap(b));
   if (tools.length && Math.random() < 0.1) return makeTool(weightedChoice(tools, b => toolWeight(b, lv)));
   if (Math.random() < 0.5) return makeWeapon(weightedChoice(Object.keys(WEAPON_BASES), b => WEAPON_BASES[b].rare || 1), tier);
   let base;
@@ -252,6 +341,15 @@ function itemTraits(it) {
   return (it.kind === 'weapon' ? WEAPON_BASES : ARMOR_BASES)[it.base].traits || [];
 }
 function hasEgo(it, ego) { return !!it && itemEgos(it).includes(ego); }
+// エゴの効果量（その装備に付いていなければ 0）。ティア11は10からさらに1段上
+function egoVal(ego, tier) {
+  const d = EGO_DEFS[ego];
+  if (!d.val) return 1;
+  const [lo, hi] = d.val;
+  return lo + (hi - lo) * (clamp(tier || 1, 1, 11) - 1) / 9;
+}
+function itemEgoVal(it, ego) { return hasEgo(it, ego) ? egoVal(ego, it.tier) : 0; }
+function egoDesc(ego, tier) { return EGO_DEFS[ego].desc(egoVal(ego, tier)); }
 
 function itemStatText(it) {
   if (it.kind === 'weapon') return `攻撃${round1(it.atk)} / 範囲${round1(it.range)} / 速度${Math.round(it.speed * 100) / 100}回/秒`;
@@ -264,7 +362,7 @@ function itemStatText(it) {
 
 function itemDisplayName(it) {
   if (it.kind === 'tool') return `${it.name}×${it.count}`;
-  return it.name + (it.synth ? `+${it.synth}` : '') + (it.keyed ? KEYED_MARK[it.kind] : '');
+  return it.name + (it.synth ? `+${it.synth}` : '');
 }
 
 function egoText(it) {
@@ -363,10 +461,11 @@ const ENEMY_DEFS = [
   { name: '炎竜王', tpl: 'dragon', lv: 10, env: [], boss: 'hot', drop: 'keyW', pal: { p: '#a8281a', q: '#4a0e08', e: '#ffef5a', w: '#ff9a2a' }, scale: 2.4, speed: 30, range: 60, interval: 1.7, hpMul: 12, atkMul: 1.7, sight: 170, ranged: 'fire', effect: 'fire' },
   // next: HPが0になると倒れずに、この名前の第2段階へ変身する（HP全快で再戦。討伐・ドロップ・仲間の判定は第2段階を倒した時）
   { name: '魔境の王', tpl: 'demon', lv: 10, env: [], boss: 'temperate', next: '魔境の王・真の姿', pal: { p: '#4a3a7a', q: '#1b1030', e: '#ff3b3b' }, scale: 2.6, speed: 32, range: 12, interval: 1.3, hpMul: 20, atkMul: 1.9, sight: 170,
-    keyRes: 10000, regen: 0.001, special: { name: '滅びの波動', every: [10, 14], charge: 2, radius: 110, noKeyDmg: 30000, keyAtkMul: 1.5 } },
+    keyRes: KEY_RES, regen: 0.001, special: { name: '滅びの波動', every: [10, 14], charge: 2, radius: 110, noKeyDmg: 3000, keyAtkMul: 1.5 } },
   // 魔境の王の第2段階。phase2 のボスは祭壇には直接現れない
-  { name: '魔境の王・真の姿', tpl: 'demon', lv: 10, env: [], boss: 'temperate', phase2: true, pal: { p: '#8a1a2a', q: '#14060a', e: '#ffef5a' }, scale: 3.0, speed: 36, range: 14, interval: 1.1, hpMul: 24, atkMul: 2.2, sight: 180,
-    keyRes: 10000, regen: 0.001, special: { name: '終焉の波動', every: [7, 10], charge: 1.6, radius: 130, noKeyDmg: 30000, keyAtkMul: 1.7 },
+  // 真の姿は黒紫の竜（炎竜王と同じ竜の形を、色と大きさで描き分ける）
+  { name: '魔境の王・真の姿', tpl: 'dragon', lv: 10, env: [], boss: 'temperate', phase2: true, pal: { p: '#3a1a5a', q: '#12061f', e: '#ff3b3b', w: '#b05cf0' }, scale: 3.0, speed: 36, range: 14, interval: 1.1, hpMul: 24, atkMul: 2.2, sight: 180,
+    keyRes: KEY_RES, regen: 0.001, special: { name: '終焉の波動', every: [7, 10], charge: 1.6, radius: 130, noKeyDmg: 3000, keyAtkMul: 1.7 },
     // 普通の攻撃のたびに、重み w でどれかを選ぶ。effect はその攻撃に付く状態異常、fx は飛んでくる弾の見た目
     attacks: [
       { name: '真魔の爪', w: 4 },
@@ -440,7 +539,12 @@ function petSpeed(pet) { return pet.spd !== undefined ? pet.spd : ENEMY_DEFS[pet
 
 function petStats(pet) {
   const d = ENEMY_DEFS[pet.idx];
-  return { maxHp: Math.round(pet.hp), atk: pet.atk, def: pet.def, range: d.range, interval: d.interval, speed: petSpeed(pet), heal: d.heal || null };
+  const abs = petAbilities(pet);
+  return {
+    maxHp: Math.round(pet.hp), atk: pet.atk, def: pet.def,
+    range: Math.round(d.range * (abs.includes('snipe') ? 1.6 : 1)), interval: d.interval / (abs.includes('swift') ? 1.4 : 1),
+    speed: petSpeed(pet), heal: d.heal || null, abilities: abs,
+  };
 }
 
 // 回復役の1回の回復量
@@ -452,7 +556,8 @@ function petSpeedPct(speed) { return round1(speed / BASE_SPEED * 100); }
 function petStatText(pet) {
   const ps = petStats(pet);
   return `HP${ps.maxHp} / 攻撃${round1(ps.atk)} / 防御${round1(ps.def)} / 範囲${ps.range} / 移動${petSpeedPct(ps.speed)}%` +
-    (ps.heal ? ` / 回復${healAmount(ps.atk, ps.heal)}（${ps.heal.interval}秒ごと）` : '');
+    (ps.heal ? ` / 回復${healAmount(ps.atk, ps.heal)}（${ps.heal.interval}秒ごと）` : '') +
+    (ps.abilities.length ? ` / 特殊能力：${ps.abilities.map(k => PET_ABILITIES[k].name).join('・')}` : '');
 }
 
 // 増えた量を返す
@@ -488,6 +593,86 @@ function knowsBossTaming() {
 // ムチを手にしたことがあれば、ペットのフィルタを出す
 function knowsTaming() {
   return S.ranchUnlocked || [S.equip.weapon, ...S.inv, ...S.storage].some(it => it && it.base === 'whip');
+}
+
+// ---------- ペットの進化 ----------
+// 仲間にした時のHPの EVOLVE_HP_MUL 倍以上に育ったら、城で進化できる。進化すると名前と見た目が変わり、特殊能力が1つ付く（能力値はそのまま）
+const EVOLVE_HP_MUL = 2;
+const EVO_SCALE = 1.3; // 進化後の大きさ
+const PET_ABILITIES = {
+  guard: { name: '鉄壁', desc: 'ペットが受けるダメージ−30%' },
+  drain: { name: '吸血', desc: '与えたダメージの20%だけ自分のHPを回復' },
+  venom: { name: '毒牙', desc: '攻撃した敵を5秒間毒にする（毎秒、ペットの攻撃力の30%）' },
+  freeze: { name: '凍てつく一撃', desc: '20%の確率で、攻撃した敵を1秒間動けなくする（ボスは0.3秒）' },
+  burn: { name: '炎の一撃', desc: '攻撃した敵の攻撃力を4秒間30%下げる' },
+  swift: { name: '疾風', desc: '攻撃速度+40%' },
+  cleave: { name: '薙ぎ払い', desc: '狙った敵の周りの敵にも50%のダメージ' },
+  howl: { name: '威圧', desc: 'ペットの近くの敵の移動速度−25%' },
+  undying: { name: '不屈', desc: 'HPが0になった時、出撃ごとに1度だけHP50%で踏みとどまる' },
+  snipe: { name: '狙撃', desc: '攻撃の届く範囲+60%' },
+  aegis: { name: '守護の光', desc: '連れ歩いている間、勇者の受けるダメージ−10%' },
+  breeze: { name: '癒しの風', desc: '10秒ごとに、自分・ほかのペット・勇者のHPを最大値の8%回復' },
+  petRegen: { name: '再生', desc: '戦闘中も、毎秒最大HPの3%ずつ回復する' },
+  breath: { name: 'ブレス', desc: '6秒ごとに、狙った敵とその周りの敵に攻撃力の150%のダメージ（炎の竜は火傷、氷の竜は凍結も付く）' },
+};
+// 元の敵の名前 → 進化後の名前・色（元の色に上書き）・特殊能力
+const PET_EVOLVE = {
+  // スライムだけは、HPが元の4倍以上になると、もう一段階進化できる
+  'スライム': { name: 'キングスライム', pal: { p: '#3fa8e0', q: '#1f5f9c', w: '#d0f0ff' }, ability: 'guard',
+    next: { name: 'スライムエンペラー', pal: { p: '#3fa8e0', q: '#1f5f9c', w: '#d0f0ff', c: '#f2c230', y: '#a8701a', r: '#ff3b5a' }, overlay: 'crown', ability: 'petRegen', hpMul: 4, scale: 1.6 } },
+  'コウモリ': { name: 'ヴァンパイアバット', pal: { p: '#3a1a3a', q: '#a8283a', e: '#ffef5a' }, ability: 'drain' },
+  'ポイズンスライム': { name: 'ヴェノムスライム', pal: { p: '#5a2e8b', q: '#2a0e4a', w: '#9affb0' }, ability: 'venom' },
+  'ユキダマ': { name: 'ブリザードボール', pal: { p: '#cfe8ff', q: '#5a9cc8', w: '#ffffff', e: '#2a5a8a' }, ability: 'freeze' },
+  'ゴブリン': { name: 'ゴブリンキング', pal: { p: '#4f9a3a', q: '#c89a2a', e: '#ff4040' }, ability: 'cleave' },
+  'アイスバット': { name: 'ブリザードバット', pal: { p: '#e0f4ff', q: '#4a8fd1', e: '#5fe0e8' }, ability: 'freeze' },
+  'ファイアスライム': { name: 'マグマスライム', pal: { p: '#c8281a', q: '#4a0e08', w: '#ffef5a' }, ability: 'burn' },
+  '大蜘蛛': { name: '女王蜘蛛', pal: { p: '#2a1a2a', q: '#f2c230', e: '#ff3b3b' }, ability: 'howl' },
+  'オオカミ': { name: '銀狼', pal: { p: '#e8ecf2', q: '#8d949c', e: '#5fe0e8' }, ability: 'swift' },
+  'スケルトン': { name: 'スケルトンナイト', pal: { p: '#cfc8b4', q: '#3a3f6b', e: '#5fe0e8' }, ability: 'undying' },
+  '毒サソリ': { name: 'デススコーピオン', pal: { p: '#2a2a2a', q: '#9affb0', e: '#ff3b3b' }, ability: 'venom' },
+  'サラマンダー': { name: 'サラマンドラ', pal: { p: '#c8281a', q: '#5a0e08', e: '#ffffff', w: '#ff9a2a' }, ability: 'burn' },
+  'オーク': { name: 'オークジェネラル', pal: { p: '#3a5a2a', q: '#8a8a9a', e: '#ffd23f' }, ability: 'cleave' },
+  'イエティ': { name: 'イエティキング', pal: { p: '#ffffff', q: '#8ab0dc', e: '#ff4040' }, ability: 'guard' },
+  'ヘルハウンド': { name: 'ケルベロス', pal: { p: '#2a0a0a', q: '#c8281a', e: '#ff9a2a' }, ability: 'burn' },
+  '魔導士': { name: '大魔導士', pal: { p: '#f1c27d', q: '#1f1a5a', e: '#f2c230', w: '#ffffff' }, ability: 'snipe' },
+  '氷の精霊': { name: '氷雪の大精霊', pal: { p: '#ffffff', q: '#2a5a8a', e: '#5fe0e8', w: '#cfefff' }, ability: 'freeze' },
+  '炎の魔導士': { name: '獄炎の魔導士', pal: { p: '#f1c27d', q: '#4a0e08', e: '#ff3b3b', w: '#ffd23f' }, ability: 'snipe' },
+  'ゴーレム': { name: 'ガーディアン', pal: { p: '#c8c0a0', q: '#8a7a4a', e: '#f2c230' }, ability: 'aegis' },
+  'アイスゴーレム': { name: 'フロストガーディアン', pal: { p: '#e0f4ff', q: '#3a7fb0', e: '#5fe0e8' }, ability: 'guard' },
+  '溶岩ゴーレム': { name: 'マグマガーディアン', pal: { p: '#2a1a14', q: '#ff9a2a', e: '#ffef5a' }, ability: 'burn' },
+  'デーモン': { name: 'アークデーモン', pal: { p: '#3a1a5a', q: '#1b1030', e: '#ff3b3b' }, ability: 'drain' },
+  'ドラゴン': { name: 'エルダードラゴン', pal: { p: '#2e7a5a', q: '#14402a', e: '#f2c230', w: '#f2c230' }, ability: 'breath' },
+  'フロストドラゴン': { name: 'ブリザードドラゴン', pal: { p: '#e0f4ff', q: '#2a5a8a', e: '#5fe0e8', w: '#5fe0e8' }, ability: 'breath' },
+  'レッドドラゴン': { name: 'ヴォルケーノドラゴン', pal: { p: '#2a1a14', q: '#d94a2b', e: '#ffef5a', w: '#ff6a1f' }, ability: 'breath' },
+  'フェアリー': { name: 'ピクシー', pal: { p: '#fff4e0', q: '#b05cf0', r: '#ffd23f', w: '#ffffff', d: '#f2c230' }, ability: 'breeze' },
+};
+// 進化の段階：0 = 進化前、1 = 進化、2 = 2段階目（スライムのみ）
+function petEvoStage(pet) { return pet.evo2 ? 2 : pet.evolved ? 1 : 0; }
+function evoStageDef(pet, stage) {
+  const b = PET_EVOLVE[ENEMY_DEFS[pet.idx].name];
+  if (!b) return null;
+  return stage === 1 ? b : stage === 2 ? b.next || null : null;
+}
+function petEvo(pet) { return evoStageDef(pet, petEvoStage(pet)); } // 今の段階
+function nextEvo(pet) { return evoStageDef(pet, petEvoStage(pet) + 1); } // 次の段階
+// 仲間にした時（強さの倍率なし）のHP
+function petBaseHp(pet) { const d = ENEMY_DEFS[pet.idx]; return round1(32 * Math.pow(1.45, d.lv - 1) * d.hpMul); }
+function evolveNeedMul(pet) { const n = nextEvo(pet); return n && n.hpMul || EVOLVE_HP_MUL; }
+function evolveNeedHp(pet) { return Math.round(petBaseHp(pet) * evolveNeedMul(pet)); }
+function canEvolve(pet) { return !!nextEvo(pet) && pet.hp >= evolveNeedHp(pet); }
+// 特殊能力は、進化した段階ごとに1つずつ増える
+function petAbilities(pet) {
+  const r = [];
+  for (let s = 1; s <= petEvoStage(pet); s++) { const d = evoStageDef(pet, s); if (d) r.push(d.ability); }
+  return r;
+}
+function petScale(pet) { const d = petEvo(pet); return d ? d.scale || EVO_SCALE : 1; }
+function evolvePet(pet) {
+  const ev = nextEvo(pet);
+  if (!ev) return;
+  pet.origName = ENEMY_DEFS[pet.idx].name;
+  if (pet.evolved) pet.evo2 = true; else pet.evolved = true;
+  pet.name = ev.name;
 }
 
 // 旧データ：Lv制だったペットを、そのLvの強さの能力値に置き換える
@@ -745,6 +930,7 @@ function newSave() {
     spdV: 1,
     mapTiles: MAP_TILES,
     foundLairs: {}, // 見つけた奥地の祭壇（LAIRS の key → true）
+    trophies: {}, // 獲得したトロフィー（TROPHIES の id → 獲得した日時）
     goalsDone: [], // 達成済みの目標（GOALS の文）。新しいデータでは最初の達成からお知らせする
     autoSortie: false, // 連続出撃
     autoSynth: false, // 自動合成
@@ -844,6 +1030,8 @@ function migrateItemNames() {
       const old = OLD_PREFIX[o.kind][o.tier - 1], now = TIER_PREFIX[o.tier - 1];
       if (old && old !== now && o.name.startsWith(old)) o.name = now + o.name.slice(old.length);
     }
+    // 道具の名前は今の定義に合わせる（名前を変えた道具：浄化の宝玉→不浄の宝玉など）
+    if (o.kind === 'tool' && typeof o.name === 'string' && TOOL_DEFS[o.base]) o.name = TOOL_DEFS[o.base].name;
     for (const v of Object.values(o)) walk(v);
   };
   walk(S);
@@ -887,6 +1075,8 @@ function loadGame() {
       if (!S.filter) S.filter = { minTier: 0, noTame: [] };
       if (!S.defeated) S.defeated = {};
       if (!S.foundLairs) S.foundLairs = {};
+      if (!S.trophies) S.trophies = {};
+      syncTrophies();
       // 仲間にしたペットは倒したことがある扱い
       for (const pet of [...S.pets, ...(S.ranch ? S.ranch.pets : [])]) markDefeated(pet.idx);
       if (!S.patterns) {

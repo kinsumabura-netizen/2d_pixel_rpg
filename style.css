@@ -542,3 +542,15 @@ button.big.charging {
   background: #2a2040; border: 2px solid #9a5cf0; color: #e0c8ff;
 }
 .lore-note b { color: #c8a8ff; }
+
+/* トロフィー */
+.trophy-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.trophy { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; border: 1px solid #3a3550; border-radius: 4px; opacity: 0.6; }
+.trophy.on { opacity: 1; border-color: #f2c230; background: rgba(242, 194, 48, 0.08); }
+.trophy-mark { font-size: 20px; color: #f2c230; line-height: 1; }
+
+/* ペットの進化 */
+.icon-box.evolved { box-shadow: 0 0 0 1px #f2c230, 0 0 8px rgba(242, 194, 48, 0.6); }
+.evo-mark { color: #f2c230; margin-right: 2px; }
+.ability-line { color: #9affb0; }
+.evo-ready { color: #f2c230; font-weight: bold; }

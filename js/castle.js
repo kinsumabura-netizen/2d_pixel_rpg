@@ -61,6 +61,7 @@ function renderCastle() {
   renderEquip();
   renderSynth();
   renderInventory();
+  renderMarket();
   renderFilter();
   showRanchIntro();
 }
@@ -78,6 +79,20 @@ function renderMessage() {
 function showDeathReport(report) {
   if (!report) return;
   $('#report-body').innerHTML = deathReportHtml(report);
+  $('#report-modal').classList.remove('hidden');
+}
+
+// トロフィーの一覧（原因とアドバイスと同じ窓に表示する）
+function showTrophies() {
+  const got = TROPHIES.filter(t => hasTrophy(t.id)).length;
+  $('#report-body').innerHTML = `<h3>トロフィー（${got} / ${TROPHIES.length}）</h3><div class="trophy-list">` +
+    TROPHIES.map(t => {
+      const on = hasTrophy(t.id);
+      const when = on ? new Date(S.trophies[t.id]).toLocaleDateString('ja-JP') : '';
+      return `<div class="trophy${on ? ' on' : ''}"><span class="trophy-mark">${on ? '★' : '☆'}</span>` +
+        `<div><b>${escapeHtml(t.name)}</b>${on ? `<small class="muted">（${when}に獲得）</small>` : '<small class="muted">（未獲得）</small>'}` +
+        `<div class="sub">${escapeHtml(t.desc)}</div></div></div>`;
+    }).join('') + '</div>';
   $('#report-modal').classList.remove('hidden');
 }
 
@@ -119,6 +134,7 @@ function gameAlert(text) {
 
 function renderRecords() {
   $('#last-death-btn').classList.toggle('hidden', !S.lastDeath);
+  $('#trophy-btn').textContent = `トロフィー ${TROPHIES.filter(t => hasTrophy(t.id)).length}/${TROPHIES.length}`;
   const s = S.stats;
   $('#records').innerHTML = `<span class="gold">所持金 ${S.gold}ゴールド</span> ／ 出撃 ${s.sorties} ／ 帰還 ${s.returns} ／ 倒れた ${s.deaths} ／ 撃破 ${s.kills} ／ 最深 Lv${s.maxLv}`;
 }
@@ -254,6 +270,7 @@ function smallBtn(label, title, onClick, disabled) {
 }
 
 function commitRules() {
+  gainTrophy('rules');
   saveGame();
   renderRules();
 }
@@ -382,7 +399,18 @@ function itemNameHtml(it) {
 function egoHtml(it) {
   const egos = itemEgos(it);
   if (!egos.length) return '';
-  return `<div class="egos">${egos.map(e => `<span class="ego" title="${escapeHtml(EGO_DEFS[e].desc)}">${escapeHtml(EGO_DEFS[e].name)}</span>`).join('')}</div>`;
+  return `<div class="egos">${egos.map(e => `<span class="ego" title="${escapeHtml(egoDesc(e, it.tier))}">${escapeHtml(EGO_DEFS[e].name)}</span>`).join('')}</div>`;
+}
+
+// 詳細を開いた時のエゴの説明（効果量は装備のティアで決まる）
+function egoDetailHtml(it) {
+  const egos = itemEgos(it);
+  if (!egos.length) return '';
+  return `<div class="traits">${egos.map(e => {
+    const d = EGO_DEFS[e];
+    const title = d.val ? `装備名が強いほど効果が上がります：${tierName(1)}で${egoDesc(e, 1)}／${tierName(10)}で${egoDesc(e, 10)}／${tierName(11)}で${egoDesc(e, 11)}` : '';
+    return `<span class="trait ego-detail" title="${escapeHtml(title)}">【${escapeHtml(d.name)}】${escapeHtml(egoDesc(e, it.tier))}</span>`;
+  }).join('')}</div>`;
 }
 
 function traitHtml(it) {
@@ -419,11 +447,11 @@ function traitBriefHtml(it) {
 const detailOpen = new Set(); // 詳細を開いているアイテムの uid（描き直しても開いたままにする）
 
 function itemBodyHtml(it) {
-  const detail = traitHtml(it) + growHtml(it);
+  const detail = keyedHtml(it) + traitHtml(it) + egoDetailHtml(it) + growHtml(it);
   const open = detail && detailOpen.has(it.uid);
   const btn = detail ? `<button class="detail-btn" data-uid="${it.uid}">${open ? '閉じる' : '詳細'}</button>` : '';
   return `<div class="item-body${open ? ' open' : ''}"><div class="name">${itemNameHtml(it)}${btn}</div>` +
-    `<div class="sub">${escapeHtml(itemStatText(it))}</div>${keyedHtml(it)}${traitBriefHtml(it)}${egoHtml(it)}` +
+    `<div class="sub">${escapeHtml(itemStatText(it))}</div>${traitBriefHtml(it)}${egoHtml(it)}` +
     (detail ? `<div class="item-detail">${detail}</div>` : '') + '</div>';
 }
 
@@ -454,6 +482,7 @@ function commitItems() {
   renderEquip();
   renderSynth();
   renderInventory();
+  renderMarket();
   renderRules();
   renderFilter();
 }
@@ -500,8 +529,8 @@ function renderEquip() {
       box.appendChild(row);
       return;
     }
-    box.appendChild(slotRow(`道具${i + 1}`, t, `${TOOL_DEFS[TOOL_SLOT_BASES[i]].name}：なし（帰還すると、持っている分が自動で入ります）`,
-      () => { addToInventory(t); eq.tools[i] = null; commitItems(); }));
+    // 道具欄の道具は外せない（帰還すると所持品の分が自動で入る）
+    box.appendChild(slotRow(`道具${i + 1}`, t, `${TOOL_DEFS[TOOL_SLOT_BASES[i]].name}：なし（帰還すると、持っている分が自動で入ります）`, null));
   });
 
   const pile = $('#pile-info');
@@ -525,15 +554,44 @@ function petCard(pet, label, note) {
   const row = el('div', 'slot pet-row');
   row.appendChild(el('span', 'slot-label', label));
   const ic = el('div', 'icon-box');
-  ic.innerHTML = `<img src="${spriteUrl(enemySprites(pet.idx).r[0])}" alt="">`;
+  ic.innerHTML = `<img src="${spriteUrl(petSprites(pet).r[0])}" alt="">`;
+  if (pet.evolved) ic.classList.add('evolved');
   row.appendChild(ic);
   const body = el('div', 'slot-body');
-  body.innerHTML = `<div class="name pet-line">${escapeHtml(pet.name)} <small class="muted">（トドメ ${pet.kills}体）</small></div>` +
-    `<div class="sub">${escapeHtml(petStatText(pet))}</div>` + (note ? `<div class="sub muted">${escapeHtml(note)}</div>` : '');
+  const abs = petAbilities(pet);
+  body.innerHTML = `<div class="name pet-line">${pet.evolved ? `<span class="evo-mark">${'★'.repeat(petEvoStage(pet))}</span>` : ''}${escapeHtml(pet.name)} <small class="muted">（${pet.evolved ? `${escapeHtml(ENEMY_DEFS[pet.idx].name)}から進化・` : ''}トドメ ${pet.kills}体）</small></div>` +
+    `<div class="sub">${escapeHtml(petStatText(pet))}</div>` +
+    abs.map(k => `<div class="sub ability-line">【${escapeHtml(PET_ABILITIES[k].name)}】${escapeHtml(PET_ABILITIES[k].desc)}</div>`).join('') +
+    evolveProgressHtml(pet) +
+    (note ? `<div class="sub muted">${escapeHtml(note)}</div>` : '');
   row.appendChild(body);
   const btns = el('div', 'inv-btns wrap');
+  if (canEvolve(pet)) btns.appendChild(evolveBtn(pet));
   row.appendChild(btns);
   return { row, btns };
+}
+
+// 進化までの育ち具合（進化できないペット・進化済みは出さない）
+function evolveProgressHtml(pet) {
+  const ev = nextEvo(pet);
+  if (!ev) return '';
+  const need = evolveNeedHp(pet), now = Math.round(pet.hp);
+  return canEvolve(pet)
+    ? `<div class="sub evo-ready">進化できます！ →「${escapeHtml(ev.name)}」（${escapeHtml(PET_ABILITIES[ev.ability].name)}）</div>`
+    : `<div class="sub muted">${pet.evolved ? 'さらに' : ''}進化まで：HP ${now} / ${need}（仲間にした時のHPの${evolveNeedMul(pet)}倍）</div>`;
+}
+
+function evolveBtn(pet) {
+  const ev = nextEvo(pet), a = PET_ABILITIES[ev.ability];
+  const b = el('button', 'sub-btn primary', '進化する');
+  b.onclick = () => gameConfirm(`${pet.name}を「${ev.name}」に進化させますか？ 特殊能力「${a.name}」（${a.desc}）が付きます。能力値はそのままで、元には戻せません。`, () => {
+    if (!canEvolve(pet)) return;
+    const from = pet.name;
+    evolvePet(pet);
+    showToast(`${from}が「${pet.name}」に進化しました！`, 'good', 4500);
+    commitItems();
+  }, { okLabel: '進化する' });
+  return b;
 }
 
 function petLockBtn(pet) {
@@ -811,6 +869,24 @@ function keySynthBox(base) {
   const def = TOOL_DEFS[keyFor(base.kind)];
   if (base.keyed) {
     box.innerHTML = `<div class="keyed">${escapeHtml(def.name)}を合成済み（${escapeHtml(KEYED_DESC[base.kind])}）</div>`;
+    // 不浄の宝玉を持っていれば、破魔・守護を外せる
+    const purge = S.inv.find(it => it.kind === 'tool' && it.base === 'purge');
+    if (!purge) return box;
+    const pd = TOOL_DEFS.purge, mark = KEYED_DESC[base.kind].split('：')[0];
+    box.insertAdjacentHTML('beforeend', `<div class="muted">${escapeHtml(pd.name)}×${purge.count}を持っています。合成すると「${escapeHtml(mark)}」が外れます（能力値は変わらず、ロックはそのままです）。</div>`);
+    const pb = el('button', 'sub-btn synth-btn', `${pd.name}で「${mark}」を外す（${KEY_SYNTH_COST}ゴールド）`);
+    pb.disabled = S.gold < KEY_SYNTH_COST || purge.locked;
+    if (S.gold < KEY_SYNTH_COST) pb.title = 'お金が足りません';
+    else if (purge.locked) pb.title = `${pd.name}がロック中です`;
+    pb.onclick = () => gameConfirm(`${pd.name}を1個使い、${KEY_SYNTH_COST}ゴールドで${itemDisplayName(base)}の「${mark}」を外しますか？`, () => {
+      if (S.gold < KEY_SYNTH_COST || purge.locked || S.inv.indexOf(purge) < 0 || !base.keyed) return;
+      takeFromList(S.inv, purge, 1);
+      S.gold -= KEY_SYNTH_COST;
+      base.keyed = false;
+      showToast(`${itemDisplayName(base)}の「${mark}」を外しました`, 'good');
+      commitItems();
+    }, { okLabel: '外す' });
+    box.appendChild(pb);
     return box;
   }
   const key = S.inv.find(it => it.base === keyFor(base.kind));
@@ -840,6 +916,7 @@ function doSynth(base, mats, cost) {
     S.gold -= cost;
     for (const m of mats) S.inv.splice(S.inv.indexOf(m), 1);
     synthMatSel.clear();
+    gainTrophy('synth');
     commitItems();
   };
   if (mats.length > 1) {
@@ -1100,6 +1177,54 @@ function renderInventory() {
   renderStorage();
 }
 
+// ---------- 市場 ----------
+// 帰還の巻物・不死鳥の羽を買う。買った分はその道具の道具欄へ直接入る（持てる数に上限がある道具は上限まで）
+function buyRoom(base) {
+  const max = TOOL_DEFS[base].max;
+  return max ? Math.max(0, max - ownedToolCount(base)) : Infinity;
+}
+
+function buyTool(base, price, n) {
+  n = Math.min(n, buyRoom(base), Math.floor(S.gold / price));
+  if (n <= 0) return;
+  S.gold -= price * n;
+  const slot = toolSlotFor(base);
+  const cur = S.equip.tools[slot];
+  if (cur && cur.base === base) cur.count += n;
+  else {
+    if (cur) addToInventory(cur);
+    S.equip.tools[slot] = makeTool(base, n);
+  }
+  showToast(`${TOOL_DEFS[base].name}を${n}個買いました（−${price * n}ゴールド）`, 'good');
+  commitItems();
+}
+
+function renderMarket() {
+  const box = $('#market');
+  box.innerHTML = '';
+  for (const m of MARKET) {
+    const d = TOOL_DEFS[m.base];
+    const owned = ownedToolCount(m.base), room = buyRoom(m.base);
+    const row = el('div', 'inv-item');
+    const limit = d.max ? `（${d.max}個まで／いま${owned}個）` : `（いま${owned}個）`;
+    row.innerHTML = `<div class="icon-box"><img src="${iconUrl({ kind: 'tool', base: m.base })}" alt=""></div>` +
+      `<div class="slot-body"><div class="item-body"><div class="name">${escapeHtml(d.name)} <small class="muted">${limit}</small></div>` +
+      `<div class="sub">${escapeHtml(d.desc)}</div></div></div>`;
+    const btns = el('div', 'inv-btns wrap');
+    for (const n of d.max ? [1] : [1, 5]) {
+      const b = el('button', 'sub-btn primary', `${n}個 ${m.price * n}ゴールド`);
+      b.disabled = room < n || S.gold < m.price * n;
+      if (room < n) b.title = `${d.name}は${d.max}個までしか持てません`;
+      else if (S.gold < m.price * n) b.title = 'お金が足りません';
+      b.onclick = () => buyTool(m.base, m.price, n);
+      btns.appendChild(b);
+    }
+    row.appendChild(btns);
+    box.appendChild(row);
+  }
+  box.appendChild(el('p', 'hint', `所持金：${S.gold}ゴールド。買った道具はそのまま道具欄に入ります。`));
+}
+
 function renderStorage() {
   const box = $('#storage');
   box.innerHTML = '';
@@ -1252,6 +1377,7 @@ function autoSynth(picked) {
     }
     if (n) res.done.push({ base, n });
   }
+  if (res.done.length) gainTrophy('synth');
   return res;
 }
 

@@ -70,7 +70,7 @@ function enemyAdvice(c) {
     adv.push(`${sticky.enemy}の攻撃で「ねばねば」になり、足が遅くなって逃げ切れませんでした。${tips.join('')}`);
   }
 
-  const runSpeed = st.speed * (st.flee ? 1.3 : 1);
+  const runSpeed = st.speed * (1 + (st.flee || 0));
   const fast = pick(h => h.retreating && h.eSpeed > runSpeed);
   if (fast) {
     const R = enabledRules('R');

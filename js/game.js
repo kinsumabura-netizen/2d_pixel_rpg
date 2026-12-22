@@ -39,14 +39,18 @@ function computeStats(eq) {
     range: w ? w.range : FIST.range,
     aspd: w ? w.speed : FIST.speed,
     proj: w ? (WEAPON_BASES[w.base].proj || null) : null,
-    view: VIEW_RANGE + (hasEgo(a, 'vision') ? 40 : 0),
+    view: VIEW_RANGE + itemEgoVal(a, 'vision'),
     coldRes: hasEgo(a, 'coldRes'),
     heatRes: hasEgo(a, 'heatRes'),
-    flee: hasEgo(a, 'flee'),
-    regen: hasEgo(a, 'regen'),
-    double: hasEgo(w, 'double'),
-    venom: hasEgo(w, 'venom'),
-    slow: hasEgo(w, 'slow'),
+    // エゴの効果量（付いていなければ 0）
+    flee: itemEgoVal(a, 'flee'),
+    regen: itemEgoVal(a, 'regen'),
+    double: itemEgoVal(w, 'double'),
+    venom: itemEgoVal(w, 'venom'),
+    slow: itemEgoVal(w, 'slow'),
+    giant: itemEgoVal(w, 'giant'),
+    freeze: itemEgoVal(w, 'freeze'),
+    burn: itemEgoVal(w, 'burn'),
     trait,
     closeMul,
   };
@@ -293,7 +297,9 @@ function enemyCap() { return 16 + G.zoneLv * 1.5; }
 
 // ---------- ボス ----------
 // 奥地の祭壇に近づくとボスが現れる。倒したボスはその出撃中は現れず、城に戻ると（倒れて戻っても）復活する
-// ボスは祭壇が画面に入った時に現れる（画面外から遠距離攻撃で一方的に倒せないように）
+// 祭壇は画面に入った時に見つけた扱いになる。ボスはさらに近づき、祭壇から BOSS_APPEAR 以内に入った時に現れる
+// （画面外から遠距離攻撃で一方的に倒せないように、画面内であることも条件にする）
+const BOSS_APPEAR = 7 * TILE; // 7マス（祭壇の周りの石畳＝半径5マスの少し外側）
 function altarOnScreen(l, p) {
   return Math.abs(wdelta(p.x, l.x)) < VW / 2 && Math.abs(wdelta(p.y, l.y)) < VH / 2;
 }
@@ -310,7 +316,7 @@ function updateBosses() {
       addLog(`${l.name}の祭壇を見つけた！（ミニマップに表示されます）`);
     }
     if (G.bossDown[l.key] || G.enemies.some(e => !e.dead && e.d.boss === l.key)) continue;
-    if (!onScreen) continue;
+    if (!onScreen || wdist(p.x, p.y, l.x, l.y) > BOSS_APPEAR) continue;
     const e = makeEnemy(bossIndex(l.key), l.x, l.y);
     e.lair = l;
     if (e.d.special) e.spT = rand(e.d.special.every[0], e.d.special.every[1]);
@@ -346,7 +352,7 @@ function fireBossSpecial(e) {
   if (wdist(e.x, e.y, p.x, p.y) <= sp.radius + PLAYER_R) {
     let dmg;
     if (heroArmorKeyed()) {
-      dmg = calcDmg(e.atk * sp.keyAtkMul, st.def);
+      dmg = calcDmg(enemyAtk(e) * sp.keyAtkMul, st.def);
       if (st.trait.heavy) dmg *= 1 - traitVal('heavy', st.trait.heavy);
       dmg = Math.max(1, Math.round(dmg));
     } else {
@@ -361,10 +367,24 @@ function fireBossSpecial(e) {
   }
   for (const pet of alivePets()) {
     if (wdist(e.x, e.y, pet.x, pet.y) > sp.radius + pet.r) continue;
-    pet.hp -= heroArmorKeyed() ? calcDmg(e.atk * sp.keyAtkMul, pet.st.def) : sp.noKeyDmg;
+    pet.hp -= (heroArmorKeyed() ? calcDmg(enemyAtk(e) * sp.keyAtkMul, pet.st.def) : sp.noKeyDmg) * (pet.st.abilities.includes('guard') ? 0.7 : 1);
     pet.flash = 0.3;
     if (pet.hp <= 0) petDown(pet);
   }
+}
+
+const BOSS_DROP_MIN_EGOS = 2;
+
+// 城の中（G が無い時）でも呼べる。冒険中ならログと頭上の表示も出す
+function gainTrophy(id, at, dy = 0) {
+  if (!earnTrophy(id)) return;
+  const t = TROPHIES.find(x => x.id === id);
+  if (G) {
+    addLog(`トロフィー「${t.name}」を獲得した！（${t.desc}）`);
+    if (at) addText(at.x, at.y - 50 - dy, `トロフィー「${t.name}」獲得！`, '#ffd23f');
+  }
+  showToast(`トロフィー「${t.name}」を獲得しました！`, 'good', 5000);
+  saveGame();
 }
 
 function bossDefeated(e) {
@@ -379,12 +399,19 @@ function bossDefeated(e) {
     saveGame();
   }
   addText(e.x, e.y - 30, `${e.d.name}を討伐！`, '#ffd23f');
+  gainTrophy(`boss_${e.d.boss}`, e);
+  // 破魔・守護に頼らずに魔境の王を倒した
+  if (e.d.boss === 'temperate' && !heroWeaponKeyed() && !heroArmorKeyed()) gainTrophy('pureKing', e, 12);
   const drops = [];
   if (e.d.drop) drops.push(makeTool(e.d.drop, 1));
   else {
-    // 魔境の王だけが落とすティア11の装備（武器か防具のどれか1つ）
-    const t11 = Math.random() < 0.5 ? makeWeapon(choice(Object.keys(WEAPON_BASES)), 11) : makeArmor(choice(Object.keys(ARMOR_BASES)), 11);
+    // 魔境の王だけが落とすティア11の装備（武器か防具のどれか1つ）。エゴは2つ確定で、3つ目以降はくじで上乗せ
+    const base = Math.random() < 0.5 ? makeWeapon(choice(Object.keys(WEAPON_BASES)), 11, undefined, false) : makeArmor(choice(Object.keys(ARMOR_BASES)), 11, undefined, false);
+    const t11 = guaranteedEgos(base, BOSS_DROP_MIN_EGOS);
     drops.push(t11);
+    // 破魔・守護を外すための不浄の宝玉も1つ落とす
+    drops.push(makeTool('purge', 1));
+    addLog(`${TOOL_DEFS.purge.name}が落ちた！`);
     addLog(`最強の「魔王」の装備「${t11.name}」が落ちた！`);
   }
   drops.forEach((item, i) => {
@@ -403,6 +430,7 @@ function update(dt) {
     G.env = infoAt(p.x, p.y);
     G.zoneLv = G.env.lv;
     G.maxLv = Math.max(G.maxLv, G.zoneLv);
+    if (AREA_TROPHY_NAMES[G.zoneLv] && !hasTrophy(`area_${G.zoneLv}`)) gainTrophy(`area_${G.zoneLv}`);
     if (G.env.biome === 'abyss') G.abyss = true; // 東の果て（魔境の最奥）に入った
   }
   G.spawnT -= dt;
@@ -438,7 +466,7 @@ function updatePlayer(dt) {
   const s = G.status, st = G.st;
   const slowDiv = 125 / (st.trait.nimble ? 1 - traitVal('nimble', st.trait.nimble) : 1);
   let mul = Math.max(0.2, (1 - s.sticky / slowDiv) * (1 - s.cold / slowDiv) * (1 - s.hot / slowDiv));
-  if (st.flee && G.enemies.some(e => !e.dead && e._d < 70)) mul *= 1.3;
+  if (st.flee && G.enemies.some(e => !e.dead && e._d < 70)) mul *= 1 + st.flee;
   G.speedMul = mul;
   G.curSpeed = st.speed * mul;
 
@@ -694,7 +722,7 @@ function playerAttack(e) {
   p.atkCd = 1 / (st.aspd * (crowded ? st.closeMul : 1));
   p.swing = 0.22;
   hitEnemy(e);
-  if (st.double && !e.dead && Math.random() < 0.15) {
+  if (st.double && !e.dead && Math.random() < st.double) {
     addText(e.x, e.y - 22, '連撃', '#ffe08a');
     hitEnemy(e);
   }
@@ -715,6 +743,14 @@ function playerAttack(e) {
 
 const VENOM_TIME = 5;
 const SLOW_TIME = 3;
+const GIANT_LV = 8; // 巨人殺し：ボスとこのLv以上の敵へのダメージが増える
+const FREEZE_TIME = 1;
+const FREEZE_TIME_BOSS = 0.3;
+const BURN_TIME = 4;
+// 効果量（毒・鈍足・巨人殺し・凍結の確率・火傷）は武器のティアで決まる（G.st の各値）
+
+// 敵の今の攻撃力（火傷中は下がる）
+function enemyAtk(e) { return e.atk * (e.burnT > 0 ? 1 - e.burnCut : 1); }
 
 function hitEnemy(e) {
   const p = G.player, st = G.st, tr = st.trait;
@@ -725,14 +761,20 @@ function hitEnemy(e) {
   if (tr.magic) dmg = Math.round(dmg * traitVal('magic', tr.magic));
   const crit = tr.crit && Math.random() < traitVal('crit', tr.crit);
   if (crit) dmg *= 2;
+  if (st.giant && (e.d.boss || e.lv >= GIANT_LV)) dmg = Math.round(dmg * (1 + st.giant));
   damageEnemy(e, dmg, crit);
   if (e.dead) return;
   if (st.venom) {
     e.venomT = VENOM_TIME;
-    e.venomDmg = Math.max(1, Math.round(st.atk * 0.2));
+    e.venomDmg = Math.max(1, Math.round(st.atk * st.venom));
     if (!(e.venomTick > 0)) e.venomTick = 1;
   }
-  if (st.slow) e.slowT = SLOW_TIME;
+  if (st.slow) { e.slowT = SLOW_TIME; e.slowCut = st.slow; }
+  if (st.burn) { e.burnCut = e.burnT > 0 ? Math.max(e.burnCut || 0, st.burn) : st.burn; e.burnT = BURN_TIME; }
+  if (st.freeze && Math.random() < st.freeze) {
+    e.freezeT = Math.max(e.freezeT || 0, e.d.boss ? FREEZE_TIME_BOSS : FREEZE_TIME);
+    addText(e.x, e.y - 22, '凍結', '#9fe8ff');
+  }
   if (tr.knockback && !e.d.boss) {
     const dx = wdelta(p.x, e.x), dy = wdelta(p.y, e.y), d = Math.hypot(dx, dy) || 1;
     const kb = traitVal('knockback', tr.knockback);
@@ -808,14 +850,21 @@ const PET_ASSIST = 70;
 // data は S.pets の要素（成長はそこに記録される）
 function spawnPet(data, x, y) {
   const d = ENEMY_DEFS[data.idx], st = petStats(data);
+  const evo = !!data.evolved, evoScale = petScale(data);
   return {
     isPet: true, data, idx: data.idx, d, st, x: wrap(x), y: wrap(y), hp: st.maxHp, maxHp: st.maxHp,
-    r: Math.round(enemySprites(data.idx).r[0].width * d.scale * 0.35),
+    evo, evoScale, r: Math.round(petSprites(data).r[0].width * d.scale * evoScale * 0.35),
     cd: 0, face: 1, anim: 0, flash: 0, lunge: 0, dead: false, target: null, regenT: 1,
+    breathT: BREATH_TIME / 2, breezeT: BREEZE_TIME, undyingUsed: false,
   };
 }
 
 function alivePets() { return G.pets.filter(pt => !pt.dead); }
+// 守護の光：連れ歩いている（倒れていない）ペットが持っていれば、勇者の受けるダメージ−10%
+function petAegis() { return G.pets.some(pt => !pt.dead && pt.st.abilities.includes('aegis')); }
+// 威圧：その敵の近く（HOWL_RANGE 以内）に威圧を持つペットがいるか
+const HOWL_RANGE = 48;
+function howled(e) { return G.pets.some(pt => !pt.dead && pt.st.abilities.includes('howl') && wdist(pt.x, pt.y, e.x, e.y) <= HOWL_RANGE); }
 
 // 2匹以上連れている時の条件・行動は、(x, y) に一番近い（倒れていない）ペットを対象にする
 function nearestPet(x, y) {
@@ -828,6 +877,14 @@ function nearestPet(x, y) {
 }
 
 function petDown(pet) {
+  // 不屈：出撃ごとに1度だけ踏みとどまる
+  if (pet.st.abilities.includes('undying') && !pet.undyingUsed) {
+    pet.undyingUsed = true;
+    pet.hp = Math.round(pet.maxHp * 0.5);
+    addText(pet.x, pet.y - 22, '不屈！', '#ffd23f');
+    G.fx.push({ type: 'revive', x: pet.x, y: pet.y - 5, t: 0, dur: 0.6 });
+    return;
+  }
   pet.hp = 0;
   pet.dead = true;
   pet.target = null;
@@ -841,6 +898,7 @@ function tameEnemy(e, idx = e.idx) {
   const pet = makePet(idx);
   const name = ENEMY_DEFS[idx].name;
   G.tamed.push(pet.name);
+  gainTrophy('tame', e, 12);
   G.fx.push({ type: 'revive', x: e.x, y: e.y - 5, t: 0, dur: 0.8 });
   if (S.pets.length < petSlots()) {
     S.pets.push(pet);
@@ -876,6 +934,20 @@ function updatePet(pet, dt) {
   pet.cd -= dt;
   pet.flash = Math.max(0, pet.flash - dt);
   pet.lunge = Math.max(0, pet.lunge - dt);
+  if (ps.abilities.includes('breeze')) {
+    // 癒しの風：自分・ほかのペット・勇者をまとめて回復
+    pet.breezeT -= dt;
+    if (pet.breezeT <= 0) {
+      pet.breezeT = BREEZE_TIME;
+      p.hp = Math.min(G.st.maxHp, p.hp + Math.max(1, Math.round(G.st.maxHp * BREEZE_PCT)));
+      addText(p.x, p.y - 20, '癒しの風', '#9affb0');
+      for (const o of alivePets()) o.hp = Math.min(o.maxHp, o.hp + Math.max(1, Math.round(o.maxHp * BREEZE_PCT)));
+      G.fx.push({ type: 'revive', x: pet.x, y: pet.y - 5, t: 0, dur: 0.5 });
+    }
+  }
+  if (ps.abilities.includes('breath')) pet.breathT -= dt;
+  // 再生：戦闘中も毎秒、最大HPの3%回復
+  if (ps.abilities.includes('petRegen') && pet.hp < pet.maxHp) pet.hp = Math.min(pet.maxHp, pet.hp + pet.maxHp * 0.03 * dt);
   if (ps.heal) {
     const hero = { x: p.x, y: p.y, get hp() { return p.hp; }, set hp(v) { p.hp = v; }, maxHp: G.st.maxHp };
     castHeal(pet, ps.heal, healAmount(ps.atk, ps.heal), [hero, ...alivePets()], dt);
@@ -894,7 +966,10 @@ function updatePet(pet, dt) {
   pet.target = tgt;
   if (tgt) {
     const dx = wdelta(pet.x, tgt.x), d = wdist(pet.x, pet.y, tgt.x, tgt.y);
-    if (d - pet.r - tgt.r <= ps.range) {
+    if (ps.abilities.includes('breath') && pet.breathT <= 0 && d - pet.r - tgt.r <= BREATH_RANGE) {
+      if (Math.abs(dx) > 0.5) pet.face = dx > 0 ? 1 : -1;
+      petBreath(pet, tgt);
+    } else if (d - pet.r - tgt.r <= ps.range) {
       if (Math.abs(dx) > 0.5) pet.face = dx > 0 ? 1 : -1;
       if (pet.cd <= 0) petAttack(pet, tgt);
     } else {
@@ -910,12 +985,30 @@ function updatePet(pet, dt) {
   }
 }
 
-function petAttack(pet, e) {
-  pet.cd = pet.st.interval;
-  if (pet.d.ranged) G.fx.push({ type: pet.d.ranged, x: pet.x, y: pet.y - 5, tx: e.x, ty: e.y - 5, t: 0, dur: 0.22 });
-  else pet.lunge = 0.15;
-  damageEnemy(e, calcDmg(pet.st.atk, e.edef), false, '#9affb0');
-  if (!e.dead) return;
+const BREATH_TIME = 6;
+const BREATH_RANGE = 60;
+const BREATH_RADIUS = 30;
+const BREEZE_TIME = 10;
+const BREEZE_PCT = 0.08;
+
+// 特殊能力の付いた攻撃が敵に当たった後の効果（毒・凍結・火傷）
+function petHitEffects(pet, e, kind) {
+  if (e.dead) return;
+  if (kind === 'venom') {
+    e.venomT = VENOM_TIME;
+    e.venomDmg = Math.max(1, Math.round(pet.st.atk * 0.3));
+    if (!(e.venomTick > 0)) e.venomTick = 1;
+  } else if (kind === 'freeze' && Math.random() < 0.2) {
+    e.freezeT = Math.max(e.freezeT || 0, e.d.boss ? FREEZE_TIME_BOSS : FREEZE_TIME);
+    addText(e.x, e.y - 22, '凍結', '#9fe8ff');
+  } else if (kind === 'burn') {
+    e.burnCut = e.burnT > 0 ? Math.max(e.burnCut || 0, 0.3) : 0.3;
+    e.burnT = BURN_TIME;
+  }
+}
+
+// ペットの攻撃が敵を倒した時の成長
+function petKilled(pet, e) {
   const gain = growPet(pet.data, e);
   const before = pet.maxHp;
   pet.st = petStats(pet.data);
@@ -925,9 +1018,52 @@ function petAttack(pet, e) {
   G.hudDirty = true;
 }
 
+// ブレス：狙った敵とその周りの敵に、攻撃力の150%のダメージ。炎の竜は火傷、氷の竜は凍結（必ず）も付く
+function petBreath(pet, tgt) {
+  pet.breathT = BREATH_TIME;
+  pet.cd = Math.max(pet.cd, pet.st.interval * 0.5);
+  const ice = pet.d.effect === 'ice';
+  G.fx.push({ type: ice ? 'ice' : 'fire', x: pet.x, y: pet.y - 5, tx: tgt.x, ty: tgt.y - 5, t: 0, dur: 0.22 });
+  G.fx.push({ type: 'wave', x: tgt.x, y: tgt.y - 4, r: BREATH_RADIUS, t: 0, dur: 0.4 });
+  addText(pet.x, pet.y - 24, 'ブレス', ice ? '#9fe8ff' : '#ffb04a');
+  for (const e of [...G.enemies]) {
+    if (e.dead || wdist(e.x, e.y, tgt.x, tgt.y) - e.r > BREATH_RADIUS) continue;
+    damageEnemy(e, Math.max(1, Math.round(calcDmg(pet.st.atk * 1.5, e.edef))), false, '#9affb0');
+    if (!e.dead) {
+      if (ice) { e.freezeT = Math.max(e.freezeT || 0, e.d.boss ? FREEZE_TIME_BOSS : FREEZE_TIME); }
+      else { e.burnCut = e.burnT > 0 ? Math.max(e.burnCut || 0, 0.3) : 0.3; e.burnT = BURN_TIME; }
+    } else petKilled(pet, e);
+  }
+}
+
+function petAttack(pet, e) {
+  pet.cd = pet.st.interval;
+  if (pet.d.ranged) G.fx.push({ type: pet.d.ranged, x: pet.x, y: pet.y - 5, tx: e.x, ty: e.y - 5, t: 0, dur: 0.22 });
+  else pet.lunge = 0.15;
+  const abs = pet.st.abilities;
+  const before = e.hp;
+  const dmg = calcDmg(pet.st.atk, e.edef);
+  damageEnemy(e, dmg, false, '#9affb0');
+  if (abs.includes('drain')) {
+    const dealt = Math.max(0, Math.min(dmg, before - Math.max(0, e.hp)));
+    if (dealt > 0) pet.hp = Math.min(pet.maxHp, pet.hp + Math.max(1, Math.round(dealt * 0.2)));
+  }
+  for (const k of ['venom', 'freeze', 'burn']) if (abs.includes(k)) petHitEffects(pet, e, k);
+  if (abs.includes('cleave')) {
+    for (const o of [...G.enemies]) {
+      if (o === e || o.dead || wdist(e.x, e.y, o.x, o.y) - o.r > CLEAVE_RADIUS) continue;
+      G.fx.push({ type: 'slash', x: o.x, y: o.y - 5, t: 0, dur: 0.18, face: pet.face });
+      damageEnemy(o, Math.max(1, Math.round(calcDmg(pet.st.atk, o.edef) * 0.5)), false, '#9affb0');
+      if (o.dead) petKilled(pet, o);
+    }
+  }
+  if (!e.dead) return;
+  petKilled(pet, e);
+}
+
 function enemyAttackPet(e, pet) {
   e.cd = e.d.interval;
-  const dmg = calcDmg(e.atk, pet.st.def);
+  const dmg = Math.max(1, Math.round(calcDmg(enemyAtk(e), pet.st.def) * (pet.st.abilities.includes('guard') ? 0.7 : 1)));
   pet.hp -= dmg;
   pet.flash = 0.15;
   addText(pet.x, pet.y - 14, String(dmg), '#ffb0b0');
@@ -945,9 +1081,10 @@ function enemyAttack(e) {
     addText(p.x, p.y - 16, '受け流し', '#cfe8ff');
     return;
   }
-  let dmg = calcDmg(e.atk, st.def);
+  let dmg = calcDmg(enemyAtk(e), st.def);
   if (tr.arrowGuard && e.d.ranged) dmg *= 1 - traitVal('arrowGuard', tr.arrowGuard);
   if (tr.heavy) dmg *= 1 - traitVal('heavy', tr.heavy);
+  if (petAegis()) dmg *= 0.9;
   dmg = Math.max(1, Math.round(dmg));
   p.hp -= dmg;
   p.flash = 0.15;
@@ -968,7 +1105,7 @@ function enemyAttack(e) {
   switch (effect) {
     case 'poison':
       // 重装（板金鎧）は毒が半減する
-      s.poison += Math.max(1, Math.round(e.atk * 0.3 * (tr.heavy ? 0.5 : 1)));
+      s.poison += Math.max(1, Math.round(enemyAtk(e) * 0.3 * (tr.heavy ? 0.5 : 1)));
       G.poisoner = label;
       break;
     case 'sticky':
@@ -1030,7 +1167,7 @@ function updateStatus(dt) {
       G.regenT = 3;
       if (p.hp < st.maxHp && p.hp > 0) {
         const before = p.hp;
-        p.hp = Math.min(st.maxHp, p.hp + Math.max(1, Math.round(st.maxHp * 0.03)));
+        p.hp = Math.min(st.maxHp, p.hp + Math.max(1, Math.round(st.maxHp * st.regen)));
         addText(p.x, p.y - 18, `+${Math.round(p.hp - before)}`, '#6dff8a');
       }
     }
@@ -1125,6 +1262,7 @@ function pickup(it) {
   } else {
     G.bag.push(it.item);
     addLog(`${itemDisplayName(it.item)}を拾った`);
+    itemTrophies(it.item, id => gainTrophy(id, it));
     addText(it.x, it.y - 12, it.item.name, it.item.tier ? TIER_COLORS[it.item.tier - 1] : '#ffffff');
   }
   G.fx.push({ type: 'sparkle', x: it.x, y: it.y - 4, t: 0, dur: 0.5 });
@@ -1171,6 +1309,9 @@ function updateEnemies(dt) {
       }
     }
     if (e.slowT > 0) e.slowT -= dt;
+    if (e.burnT > 0) e.burnT -= dt;
+    // 凍結中は動けず、攻撃も特殊攻撃のためもしない
+    if (e.freezeT > 0) { e.freezeT -= dt; continue; }
     if (e.d.heal) enemyHeal(e, dt);
     if (e.d.regen) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * e.d.regen * dt);
     // 勇者とペットのうち近い方を狙う
@@ -1186,7 +1327,7 @@ function updateEnemies(dt) {
     if (e.lair && wdist(p.x, p.y, e.lair.x, e.lair.y) > BOSS_LEASH) e.chasing = false;
     if (e.d.special && updateBossSpecial(e, dt)) continue;
 
-    let mx = 0, my = 0, sp = e.d.speed * (e.slowT > 0 ? 0.6 : 1);
+    let mx = 0, my = 0, sp = e.d.speed * (e.slowT > 0 ? 1 - e.slowCut : 1) * (howled(e) ? 0.75 : 1);
     if (e.chasing) {
       e.face = dx >= 0 ? 1 : -1;
       if (d - tr - e.r <= e.d.range) {
@@ -1370,13 +1511,36 @@ function drawItem(ctx, it, sx, sy) {
   }
 }
 
+// スプライトの形のまま一色で塗った画像（凍結・火傷の色を重ねる用）。元画像と色ごとに作り置く
+const tintCache = new Map();
+function tintedSprite(img, color) {
+  let byColor = tintCache.get(img);
+  if (!byColor) { byColor = {}; tintCache.set(img, byColor); }
+  if (!byColor[color]) {
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const cx = c.getContext('2d');
+    cx.drawImage(img, 0, 0);
+    cx.globalCompositeOperation = 'source-in';
+    cx.fillStyle = color; cx.fillRect(0, 0, c.width, c.height);
+    byColor[color] = c;
+  }
+  return byColor[color];
+}
+
 function drawEnemy(ctx, e, sx, sy) {
-  const spr = enemySprites(e.idx);
+  const spr = e.isPet ? petSprites(e.data) : enemySprites(e.idx);
   const right = e.face > 0;
   const set = e.flash > 0 ? (right ? spr.rw : spr.lw) : (right ? spr.r : spr.l);
   const fr = set[0];
-  const s = e.d.scale;
+  const s = e.d.scale * (e.evoScale || 1);
   const w = Math.round(fr.width * s), h = Math.round(fr.height * s);
+  if (e.evo) {
+    // 進化したペットの足元の金色の光
+    const g = ctx.createRadialGradient(sx, sy, 1, sx, sy, w * 0.6);
+    g.addColorStop(0, 'rgba(242,194,48,0.5)'); g.addColorStop(1, 'rgba(242,194,48,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(sx, sy, w * 0.6, 5, 0, 0, Math.PI * 2); ctx.fill();
+  }
   let bob = Math.sin(e.anim * 6) > 0 ? -1 : 0;
   if (e.d.tpl === 'bat') bob = Math.round(Math.sin(e.anim * 10) * 2) - 5;
   const lx = e.lunge > 0 ? e.face * 3 : 0;
@@ -1390,7 +1554,15 @@ function drawEnemy(ctx, e, sx, sy) {
     ctx.beginPath(); ctx.arc(sx, sy - 6, Math.max(1, sp.radius * k), 0, Math.PI * 2); ctx.stroke();
   }
   drawShadow(ctx, sx, sy, Math.max(6, w * 0.6));
+  if (e.freezeT > 0) bob = 0; // 凍結中は揺れない
   ctx.drawImage(fr, Math.round(sx - w / 2 + lx), sy - h + bob, w, h);
+  if (e.freezeT > 0 || e.burnT > 0) {
+    // 凍結は水色、火傷は赤みの半透明を重ねる（スプライトの形に合わせて塗る）
+    const tint = tintedSprite(fr, e.freezeT > 0 ? '#9fe8ff' : '#ff5a2a');
+    ctx.globalAlpha = e.freezeT > 0 ? 0.55 : 0.3;
+    ctx.drawImage(tint, Math.round(sx - w / 2 + lx), sy - h + bob, w, h);
+    ctx.globalAlpha = 1;
+  }
   if (e.hp < e.maxHp || e.d.boss) {
     const bw = Math.max(12, w);
     const bx = Math.round(sx - bw / 2), by = sy - h - 4;
@@ -1548,7 +1720,7 @@ function renderOverlayText(scr, visible) {
   }
   for (const pet of G.pets) {
     if (pet.dead || pet._sx === undefined) continue;
-    const h = Math.round(12 * pet.d.scale);
+    const h = Math.round(12 * pet.d.scale * (pet.evoScale || 1));
     const y = (pet._sy - h - (pet.hp < pet.maxHp ? 8 : 4)) * SCALE;
     const label = `♥${pet.data.name}`;
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.75)';

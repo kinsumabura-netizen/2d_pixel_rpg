@@ -220,6 +220,37 @@ function enemySprites(idx) {
   return (enemyCache[idx] = makeDirectional([base, base]));
 }
 
+// 進化したペットの絵に重ねる飾り（'.' 以外の文字で上書きする）
+const PET_OVERLAY = {
+  // スライムの頭にのせる王冠（c 金・y 金の影・r 宝石）
+  crown: [
+    '............',
+    '..c..cc..c..',
+    '..cy.cc.yc..',
+    '..crccccrc..',
+    '..kyyyyyyk..',
+  ],
+};
+function overlayRows(rows, ov) {
+  return rows.map((row, j) => {
+    const o = ov[j];
+    if (!o) return row;
+    return [...row].map((ch, i) => (o[i] && o[i] !== '.' ? o[i] : ch)).join('');
+  });
+}
+
+// ペットの絵。進化したペットは進化後の色で描く
+function petSprites(pet) {
+  if (!pet.evolved || !petEvo(pet)) return enemySprites(pet.idx);
+  const key = `evo_${pet.idx}_${petEvoStage(pet)}`;
+  if (enemyCache[key]) return enemyCache[key];
+  const d = ENEMY_DEFS[pet.idx], ev = petEvo(pet);
+  const pal = Object.assign({ k: OUTLINE, w: '#ffffff' }, d.pal, ev.pal);
+  const rows = ev.overlay ? overlayRows(ENEMY_TPL[d.tpl], PET_OVERLAY[ev.overlay]) : ENEMY_TPL[d.tpl];
+  const base = makeSprite(rows, pal);
+  return (enemyCache[key] = makeDirectional([base, base]));
+}
+
 // ---------- アイテムアイコン（10x10） ----------
 const ICON_TPL = {
   sword: ['........kk', '.......kmk', '......kmnk', '.....kmnk.', '.k..kmnk..', '.kkkmnk...', '..kgnk....', '.kwkgk....', 'kwk.kk....', 'kk........'],

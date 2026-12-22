@@ -39,6 +39,7 @@ function init() {
 
   $('#sortie').onclick = startSortie;
   $('#last-death-btn').onclick = () => showDeathReport(S.lastDeath);
+  $('#trophy-btn').onclick = showTrophies;
   $('#report-modal .modal-close').onclick = hideDeathReport;
   $('#report-modal').onclick = e => { if (e.target.id === 'report-modal') hideDeathReport(); };
   $('#add-rule').onclick = addRule;
@@ -100,7 +101,7 @@ function init() {
 
 // 城の中のパネルを見出しのクリックで折りたたむ。開閉状態はセーブとは別に保存する
 const FOLD_KEY = 'dotquest_fold_v1';
-const FOLDABLE_PANELS = ['rules-panel', 'equip-panel', 'synth-panel', 'inv-panel', 'storage-panel', 'filter-panel', 'ranch-panel'];
+const FOLDABLE_PANELS = ['rules-panel', 'equip-panel', 'synth-panel', 'market-panel', 'inv-panel', 'storage-panel', 'filter-panel', 'ranch-panel'];
 
 const panelFolders = {}; // パネルの id → 開閉する関数
 
