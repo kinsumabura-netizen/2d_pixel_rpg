@@ -14,6 +14,10 @@
       <h1>ドットオートクエスト <small>〜城の中〜</small></h1>
       <div class="header-right">
         <div id="records"></div>
+        <div class="sound-set">
+          <button id="sound-btn" class="sub-btn">音：ON</button>
+          <input id="sound-vol" type="range" min="0" max="100" step="5" title="音量" aria-label="音量">
+        </div>
         <button id="trophy-btn" class="sub-btn">トロフィー</button>
         <button id="last-death-btn" class="sub-btn hidden">前回倒れた時の原因とアドバイス</button>
       </div>
@@ -130,6 +134,7 @@
         <button data-speed="1" class="speed-btn" title="等速">&gt;</button>
         <button data-speed="2" class="speed-btn" title="2倍速">&gt;&gt;</button>
         <button data-speed="4" class="speed-btn" title="4倍速">&gt;&gt;&gt;</button>
+        <button id="hud-sound" title="音を消す">♪</button>
         <button id="go-home" title="行動パターンを「帰城」に切り替えます">帰城を開始</button>
         <button id="giveup" class="danger">あきらめる</button>
       </div>
@@ -149,6 +154,7 @@
   </div>
 
   <script src="js/util.js"></script>
+  <script src="js/sound.js"></script>
   <script src="js/data.js"></script>
   <script src="js/sprites.js"></script>
   <script src="js/world.js"></script>

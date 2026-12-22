@@ -86,6 +86,7 @@ function init() {
   window.addEventListener('resize', () => { if (G) resizeField(); });
   setupFoldablePanels();
   setupAutoToggles();
+  setupSound();
 
   getMinimapBase();
   // 出撃中にページを閉じていたら、その続きから再開する

@@ -629,6 +629,7 @@ function evolveBtn(pet) {
     if (!canEvolve(pet)) return;
     const from = pet.name;
     evolvePet(pet);
+    playSfx('revive');
     showToast(`${from}が「${pet.name}」に進化しました！`, 'good', 4500);
     commitItems();
   }, { okLabel: '進化する' });
@@ -957,6 +958,7 @@ function doSynth(base, mats, cost) {
     S.gold -= cost;
     for (const m of mats) S.inv.splice(S.inv.indexOf(m), 1);
     synthMatSel.clear();
+    playSfx('synth');
     gainTrophy('synth');
     commitItems();
   };
@@ -1017,6 +1019,7 @@ function sellItem(it, n, list = S.inv) {
       if (list.indexOf(it) < 0 || it.locked) return;
       takeFromList(list, it, Math.min(n, it.count));
       S.gold += total;
+      playSfx('coin');
       commitItems();
     };
     if (n > 1) gameConfirm(`${it.name}を${n}個、${total}ゴールドで売却しますか？`, sell, { okLabel: '売却する' });
@@ -1028,6 +1031,7 @@ function sellItem(it, n, list = S.inv) {
       list.splice(list.indexOf(it), 1);
       if (synthBaseUid === it.uid) synthBaseUid = null;
       S.gold += price;
+      playSfx('coin');
       commitItems();
     }, { okLabel: '売却する' });
   }
@@ -1132,6 +1136,7 @@ function sellSelected(b) {
       if (synthBaseUid === it.uid) synthBaseUid = null;
     }
     b.sel.clear();
+    playSfx('coin');
     if (!list.some(it => !it.locked)) b.on = false;
     commitItems();
   }, { okLabel: '売却する' });
@@ -1229,6 +1234,7 @@ function buyTool(base, price, n) {
   n = Math.min(n, buyRoom(base), Math.floor(S.gold / price));
   if (n <= 0) return;
   S.gold -= price * n;
+  playSfx('coin');
   const slot = toolSlotFor(base);
   const cur = S.equip.tools[slot];
   if (cur && cur.base === base) cur.count += n;
@@ -1524,6 +1530,7 @@ function renderGoal() {
   }
   const fresh = GOALS.filter((g, i) => done[i] && !S.goalsDone.includes(g.text));
   if (fresh.length) {
+    playSfx('trophy');
     S.goalsDone.push(...fresh.map(g => g.text));
     saveGame();
     for (const g of fresh) showToast(`目標達成：${g.text}`, 'good');
