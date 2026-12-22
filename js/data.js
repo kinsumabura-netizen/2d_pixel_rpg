@@ -777,8 +777,8 @@ function condHasTarget(cond) {
 }
 
 // 無意味な組み合わせなら理由を返す（グレーアウト＆実行時スキップ）
-// pileTaken: 出撃中に遺失物を拾ったか / pat: そのタスクが属するパターン
-function ruleIssue(rule, equip, pileTaken, pat) {
+// pat: そのタスクが属するパターン
+function ruleIssue(rule, equip, pat) {
   const { cond, act } = rule;
   if (rule.off) return '無効化しているため、この行は無視されます';
   if (act === 'wait' || cond.startsWith('pet_')) {
@@ -801,9 +801,6 @@ function ruleIssue(rule, equip, pileTaken, pat) {
   }
   if (act === 'pile' && !S.pile) {
     return '遺失物が無いため、この行は無視されます';
-  }
-  if (cond === 'pile_taken' && !S.pile && !pileTaken) {
-    return '回収する遺失物が無いため、この行は無視されます';
   }
   if (act.startsWith('tool_')) {
     const n = +act.slice(5);

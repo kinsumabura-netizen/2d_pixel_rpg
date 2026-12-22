@@ -143,7 +143,7 @@ function buildAdvice(c) {
   const isRetreat = act => act === 'castle' ||
     (act.startsWith('pat_') && act !== 'pat_A' && enabledRules(act.slice(4)).some(r => r.act === 'castle'));
   const retreat = startRules.findIndex(r => isRetreat(r.act) && r.cond.startsWith('hp_le_'));
-  const firstFight = startRules.findIndex(r => (r.act === 'attack' || r.act === 'move') && !ruleIssue(r, eq, true, 'A'));
+  const firstFight = startRules.findIndex(r => (r.act === 'attack' || r.act === 'move') && !ruleIssue(r, eq, 'A'));
   if (retreat < 0) {
     adv.push('HPが減った時に城へ戻るタスクがありません。パターンAの上の方に「HPが30%以下 → 帰城の行動を開始する」を追加しましょう。');
   } else {

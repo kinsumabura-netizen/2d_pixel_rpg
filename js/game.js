@@ -477,7 +477,7 @@ function updatePlayer(dt) {
   const visited = new Set([G.pattern]);
   for (let i = 0; i < S.patterns[G.pattern].length; i++) {
     const rule = S.patterns[G.pattern][i];
-    if (ruleIssue(rule, S.equip, G.pileTaken, G.pattern)) continue;
+    if (ruleIssue(rule, S.equip, G.pattern)) continue;
     const c = evalCond(rule.cond);
     if (!c) continue;
     if (rule.act.startsWith('pat_')) {
@@ -1262,6 +1262,8 @@ function pickup(it) {
   } else {
     G.bag.push(it.item);
     addLog(`${itemDisplayName(it.item)}を拾った`);
+    // キーアイテムを手に入れた時も「遺失物を拾った」を満たした扱いにする（ボスを倒したら持ち帰れるように）
+    if (it.item.kind === 'tool' && TOOL_DEFS[it.item.base].use === 'key') G.pileTaken = true;
     itemTrophies(it.item, id => gainTrophy(id, it));
     addText(it.x, it.y - 12, it.item.name, it.item.tier ? TIER_COLORS[it.item.tier - 1] : '#ffffff');
   }
@@ -1833,7 +1835,7 @@ function updateHud() {
     const patTabs = `<div class="hr-pats">${PATTERN_KEYS.map(k =>
       `<span class="hr-pat${k === G.pattern ? ' on' : ''}">${patternShort(k)}</span>`).join('')}</div>`;
     $('#hud-rules').innerHTML = patTabs + list.map((r, i) => {
-      const issue = ruleIssue(r, S.equip, G.pileTaken, G.pattern);
+      const issue = ruleIssue(r, S.equip, G.pattern);
       const cls = ['hr'];
       if (i === G.activeRule) cls.push('active');
       if (issue) cls.push('invalid');
@@ -1853,7 +1855,7 @@ function updateHud() {
     $('#tb-chips').innerHTML = `<span class="tb-pat">${patternShort(G.pattern)}</span>` + list.map((r, i) => {
       const cls = ['tb-chip'];
       if (i === G.activeRule) cls.push('active');
-      if (ruleIssue(r, S.equip, G.pileTaken, G.pattern)) cls.push('invalid');
+      if (ruleIssue(r, S.equip, G.pattern)) cls.push('invalid');
       return `<span class="${cls.join(' ')}">${i + 1}</span>`;
     }).join('');
     const chips = $('#tb-chips'), chip = chips.querySelector('.tb-chip.active');

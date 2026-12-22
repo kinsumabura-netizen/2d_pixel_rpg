@@ -331,7 +331,7 @@ function renderRules() {
   const list = S.patterns[pat];
   if (!list.length) box.appendChild(el('div', 'muted', 'タスクがありません。「＋ タスクを追加」で追加してください。'));
   list.forEach((r, i) => {
-    const issue = ruleIssue(r, S.equip, false, pat);
+    const issue = ruleIssue(r, S.equip, pat);
     const row = el('div', 'rule' + (r.off ? ' off' : issue ? ' invalid' : ''));
     const main = el('div', 'rule-main');
     main.appendChild(el('span', 'num', String(i + 1)));
