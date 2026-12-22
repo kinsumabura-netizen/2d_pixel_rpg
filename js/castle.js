@@ -143,7 +143,7 @@ function plainSelect(entries, val, onChange) {
 const COND_TYPES = [
   ['hp', 'HP'], ['inrange', '攻撃範囲内に'], ['see', '視界内に'],
   ['gold', '稼いだゴールド'], ['items', '拾った装備'], ['kills', '倒した敵'], ['area', '今いるエリア'], ['pet', 'ペットとの距離'],
-  ['pile_taken', '遺失物を拾った'], ['always', '無条件'],
+  ['pile_taken', '遺失物を拾った'], ['revived', '不死鳥の羽が発動した'], ['always', '無条件'],
 ];
 const TARGET_KINDS = [['enemy', '敵'], ['item', 'アイテム'], ['any', '敵かアイテム']];
 const ACT_TYPES = [
@@ -262,7 +262,7 @@ let editPattern = 'A';
 
 const PATTERN_HINTS = {
   A: '出撃するとパターンAから行動を始めます。「パターン○の行動を開始する」を実行すると、別のパターンに切り替わり、さらに別のパターンへ切り替えるまでそのパターンのタスクを続けます。',
-  B: 'パターンAなどから「パターンBの行動を開始する」で切り替わります。',
+  B: 'パターンAなどから「パターンBの行動を開始する」で切り替わります。初期設定では、パターンAで今いるエリアがLv3以上になると切り替わり、そのエリアの周辺を散策します。',
   C: 'パターンAなどから「パターンCの行動を開始する」で切り替わります。',
   R: '「帰城の行動を開始する」で切り替わる、帰り道専用のタスクです。一度切り替わると、HPが回復しても帰城の行動を続けます。',
 };
@@ -392,7 +392,7 @@ function traitHtml(it) {
     const d = TRAIT_DEFS[t];
     let desc = d.desc(traitVal(t, it.tier));
     if (t === 'tame' && it.tier >= BOSS_TAME_TIER) desc += `。ボスも${round1(BOSS_TAME_CHANCE * 100)}%の確率で仲間にできる`;
-    const title = `${desc}（ティアが高いほど効果が上がります：ティア1で${d.desc(traitVal(t, 1))}／ティア10で${d.desc(traitVal(t, 10))}）`;
+    const title = `${desc}（装備名が強いほど効果が上がります：${tierName(1)}で${d.desc(traitVal(t, 1))}／${tierName(10)}で${d.desc(traitVal(t, 10))}）`;
     return `<span class="trait${d.bad ? ' bad' : ''}" title="${escapeHtml(title)}">${escapeHtml(d.name)}：${escapeHtml(desc)}</span>`;
   }).join('')}</div>`;
 }
@@ -644,16 +644,20 @@ function renderRanch() {
 }
 
 // ---------- フィルタ ----------
+// 装備名の頭の言葉（「の」は外す）
+function stripNo(p) { return p.replace(/の$/, ''); }
+function tierPrefixText(t) { return tierName(t); }
 function renderFilter() {
   const box = $('#filter'), f = S.filter;
   box.innerHTML = '';
   const tiers = [['0', 'しない']];
-  for (let t = 2; t <= 10; t++) tiers.push([String(t), `ティア${t}未満を売却`]);
+  // 値は「このティア未満を売る」だが、表示はゲーム中の装備名の頭（粗末な・丈夫な…）で「〜以下を売却」と見せる
+  for (let t = 2; t <= 10; t++) tiers.push([String(t), `${tierPrefixText(t - 1)}以下を売却`]);
   const row = el('div', 'filter-row');
   row.append(el('span', '', '装備の自動売却：'),
     plainSelect(tiers, String(f.minTier), v => { f.minTier = +v; saveGame(); }));
   box.appendChild(row);
-  box.appendChild(el('p', 'hint', '指定したティア未満の武器・防具は、拾った時にその場で売却してお金に換えます（お金は帰還すると持ち帰れます）。売却した装備は条件「拾った装備」に数えません。遺失物は売却しません。道具は「拾った装備」に数えません。'));
+  box.appendChild(el('p', 'hint', `選んだ名前以下の武器・防具は、拾った時にその場で売却してお金に換えます（お金は帰還すると持ち帰れます）。強さの順は${TIER_PREFIX.slice(0, 10).map(stripNo).join('→')}です（武器・防具共通）。売却した装備は条件「拾った装備」に数えません。遺失物は売却しません。道具は「拾った装備」に数えません。`));
 
   if (!knowsTaming()) return;
   box.appendChild(el('h3', '', '仲間にするペット'));
@@ -796,7 +800,7 @@ function renderSynth() {
   } else if (base) {
     prev.innerHTML = '<div class="muted">素材にできる同じ種類の装備が所持品にありません。</div>';
   } else {
-    prev.innerHTML = `<div class="muted">攻撃・HP・防御は素材の10%が加算されます。攻撃速度は合成元の基本値の2%ずつ伸びます。射程は弓・杖などの射程が長い武器がよく伸びます（他の武器も、ティア5以上の弓・杖を素材にした時だけわずかに伸びます）。移動速度はどの防具も伸びますが、合成で上げた分が増えるほど伸びが小さくなります。合成元のティアが高いほど伸びが大きくなります（ティア1で等倍、ティア10で1.9倍）。装備の種類ごとに伸びやすい能力（◎○）と伸びにくい能力（△✕）があり、各装備の「合成：」欄に表示されます。武器は武器、防具は防具どうしのみ合成できます。</div>`;
+    prev.innerHTML = `<div class="muted">攻撃・HP・防御は素材の10%が加算されます。攻撃速度は合成元の基本値の2%ずつ伸びます。射程は弓・杖などの射程が長い武器がよく伸びます（他の武器も、${tierName(5)}以上の弓・杖を素材にした時だけわずかに伸びます）。移動速度はどの防具も伸びますが、合成で上げた分が増えるほど伸びが小さくなります。合成元の装備名が強いほど伸びが大きくなります（${tierName(1)}で等倍、${tierName(10)}で1.9倍。強さの順は${TIER_PREFIX.slice(0, 10).map(stripNo).join('→')}）。装備の種類ごとに伸びやすい能力（◎○）と伸びにくい能力（△✕）があり、各装備の「合成：」欄に表示されます。武器は武器、防具は防具どうしのみ合成できます。</div>`;
   }
   box.appendChild(prev);
 }
@@ -1278,12 +1282,12 @@ const GOALS = [
   },
   {
     text: 'Lv5のエリアまで行こう',
-    hint: 'パターンAの「今いるエリアがLv3以上 → 帰城」をLv5に変えましょう。「HPが50%以下 → 帰城」の割合を上げると、遠くでも安全に帰れます。',
+    hint: '「行動タスク」の見出し（▶ 開く）を押してパネルを開き、パターンAの「今いるエリアがLv3以上 → パターンBの行動を開始する」をLv5に変えると、Lv5のエリアまで進んでから散策します。パターンA・Bの「HPが50%以下 → 帰城」の割合を上げると、遠くでも安全に帰れます。',
     done: () => S.stats.maxLv >= 5,
   },
   {
     text: 'Lv7のエリアまで行こう',
-    hint: 'パターンAの「今いるエリアがLv5以上 → 帰城」をLv7に変えましょう。合成で武器・防具を強くしておくと安全です。',
+    hint: 'パターンAの「今いるエリアがLv5以上 → パターンBの行動を開始する」をLv7に変えましょう。合成で武器・防具を強くしておくと安全です。',
     done: () => S.stats.maxLv >= 7,
   },
   { text: 'Lv10のエリアまで行こう', hint: '北は寒冷地帯、南は火山地帯です。「防寒」「耐熱」の付いた防具があると進みやすくなります。', done: () => S.stats.maxLv >= 10 },

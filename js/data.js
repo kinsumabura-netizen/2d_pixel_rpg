@@ -4,8 +4,17 @@
 // ティア11は魔境の王だけが落とす（普通には出ない）
 const TIER_COLORS = ['#b07a45', '#d07a38', '#8d949c', '#c4ccd6', '#eef2f7', '#f2c230', '#5fe0e8', '#b05cf0', '#e04848', '#fff3a0', '#ff5ce1'];
 const TIER_DARK = ['#6b4423', '#8a4c1e', '#5c636b', '#8a939e', '#aab4c0', '#b08a18', '#2fa0a8', '#7530b0', '#9a2525', '#d4b840', '#8a1a7a'];
-const WEAPON_PREFIX = ['木の', '銅の', '鉄の', '鋼の', '銀の', '黄金の', 'ミスリルの', '魔晶の', '竜牙の', '神々の', '魔王の'];
-const ARMOR_PREFIX = ['ぼろの', '丈夫な', '鉄縁の', '鋼の', '銀の', '黄金の', 'ミスリルの', '魔晶の', '竜鱗の', '神々の', '魔王の'];
+// 装備名の頭の言葉。武器と防具で同じ言葉を使い、名前だけでティアが分かるようにする
+const TIER_PREFIX = ['粗末な', '丈夫な', '鉄の', '鋼の', '銀の', '黄金の', 'ミスリルの', '魔晶の', '竜の', 'オリハルコンの', '魔王の'];
+const WEAPON_PREFIX = TIER_PREFIX;
+const ARMOR_PREFIX = TIER_PREFIX;
+// 画面に出すティアの呼び名（「粗末な」「鋼」「オリハルコン」など。「の」は外す）
+function tierName(t) { return `「${TIER_PREFIX[t - 1].replace(/の$/, '')}」`; }
+// 武器と防具で別の言葉だった頃の名前（セーブ済みの装備名を直す時に使う）
+const OLD_PREFIX = {
+  weapon: ['木の', '銅の', '鉄の', '鋼の', '銀の', '黄金の', 'ミスリルの', '魔晶の', '竜牙の', '神々の', '魔王の'],
+  armor: ['ぼろの', '丈夫な', '鉄縁の', '鋼の', '銀の', '黄金の', 'ミスリルの', '魔晶の', '竜鱗の', '神々の', '魔王の'],
+};
 
 // traits: 武器・防具の種類ごとの特性
 // grow: 合成元にした時の能力ごとの伸びやすさ（倍率、省略時は1）
@@ -30,8 +39,8 @@ const TRAIT_DEFS = {
   tame: { name: '調教', val: [0.02, 0.04], desc: v => `ムチで攻撃した敵が倒れた時、${round1(v * 100)}%の確率でペットにできる（連れ歩き枠か牧舎に空きがある時のみ）` },
   closeWeak: { name: '近接に弱い', val: [0.5, 0.62], bad: true, desc: v => `すぐ近くに敵がいると攻撃速度が${pctText(v)}に落ちる` },
   nimble: { name: '身軽', val: [0.4, 0.7], desc: v => `ねばねば・寒い・熱いによる速度低下を${pctText(v)}軽減` },
-  staffFocus: { name: '杖の心得', val: [0.6, 1], desc: v => `杖を装備している時、「近接に弱い」による攻撃速度の低下を軽減（強さ${pctText(v)}。杖のティアによる強さとの掛け算で、どちらもティア10なら低下なし）` },
-  bowFocus: { name: '弓の心得', val: [0.6, 1], desc: v => `弓を装備している時、「近接に弱い」による攻撃速度の低下を軽減（強さ${pctText(v)}。弓のティアによる強さとの掛け算で、どちらもティア10なら低下なし）` },
+  staffFocus: { name: '杖の心得', val: [0.6, 1], desc: v => `杖を装備している時、「近接に弱い」による攻撃速度の低下を軽減（強さ${pctText(v)}。杖の名前（「粗末な」〜「オリハルコン」）による強さとの掛け算で、どちらも「オリハルコン」なら低下なし）` },
+  bowFocus: { name: '弓の心得', val: [0.6, 1], desc: v => `弓を装備している時、「近接に弱い」による攻撃速度の低下を軽減（強さ${pctText(v)}。弓の名前（「粗末な」〜「オリハルコン」）による強さとの掛け算で、どちらも「オリハルコン」なら低下なし）` },
   arrowGuard: { name: '矢よけ', val: [0.3, 0.5], desc: v => `遠距離攻撃のダメージ−${pctText(v)}` },
   heavy: { name: '重装', val: [0.2, 0.4], desc: v => `受けるダメージ−${pctText(v)}、ねばねばにならない、毒が半減` },
 };
@@ -96,7 +105,8 @@ function synthTierMul(tier) { return 1 + 0.1 * (tier - 1); }
 const TOOL_DEFS = {
   potion: { name: '回復薬', desc: 'HPを最大値の50%回復し、状態異常をすべて回復', use: 'potion', amount: 0.5, color: '#e04848', price: 0, fixed: true },
   scroll: { name: '帰還の巻物', desc: '使うと即座に城へ帰還', minLv: 2, use: 'return', price: 25 },
-  feather: { name: '不死鳥の羽', desc: '【自動発動】HPが0になった時、その場でHP全快で復活', minLv: 4, use: 'passive', price: 150 },
+  // max: 持てる数の上限（道具欄・所持品・倉庫・遺失物・出撃中に拾った分の合計）
+  feather: { name: '不死鳥の羽', desc: '【自動発動】HPが0になった時、その場でHP全快で復活（3個まで持てる）', minLv: 4, use: 'passive', price: 150, max: 3 },
   // キーアイテム：火山・寒冷のボスだけが落とす（拾えるだけで道具欄には入れられない）。鍛冶屋で武器・防具に合成して使う
   keyW: { name: '紅蓮の竜核', desc: '炎竜王が落とす竜の心臓。鍛冶屋で武器に合成すると、魔境の王に本来のダメージを与えられるようになる', use: 'key', key: 'weapon', minLv: 99, price: 300, color: '#ff6a1f', glow: '#ffd23f' },
   keyA: { name: '氷晶の護符', desc: '氷の巨人王が落とす護符。鍛冶屋で防具に合成すると、魔境の王の「滅びの波動」に耐えられるようになる', use: 'key', key: 'armor', minLv: 99, price: 300, color: '#4fb4f0', glow: '#ffffff' },
@@ -115,6 +125,36 @@ function toolSlotFor(base) { return TOOL_SLOT_BASES.indexOf(base); }
 function emptyTools() { return TOOL_SLOT_BASES.map(() => null); }
 
 // 所持品にある帰還の巻物・不死鳥の羽を、それぞれの道具欄へまとめて入れる（ロック中のものも入れる）
+// 持っている道具の合計数（上限の判定用）。出撃中は拾った袋の中も数える
+function ownedToolCount(base) {
+  const lists = [S.equip.tools, S.inv, S.storage, S.pile ? S.pile.items : []];
+  if (typeof G !== 'undefined' && G && G.bag) lists.push(G.bag);
+  let n = 0;
+  for (const list of lists) for (const it of list) if (it && it.kind === 'tool' && it.base === base) n += it.count;
+  return n;
+}
+
+// 上限を超えて持っている道具を、倉庫→所持品→遺失物→道具欄の順に減らし、超えた分は売却額をお金にする
+function trimToolCaps() {
+  for (const base of Object.keys(TOOL_DEFS)) {
+    const max = TOOL_DEFS[base].max;
+    if (!max) continue;
+    let over = ownedToolCount(base) - max;
+    if (over <= 0) continue;
+    S.gold += over * TOOL_DEFS[base].price;
+    for (const list of [S.storage, S.inv, S.pile ? S.pile.items : [], S.equip.tools]) {
+      for (let i = list.length - 1; i >= 0 && over > 0; i--) {
+        const it = list[i];
+        if (!it || it.kind !== 'tool' || it.base !== base) continue;
+        const cut = Math.min(over, it.count);
+        it.count -= cut;
+        over -= cut;
+        if (it.count <= 0) { if (list === S.equip.tools) list[i] = null; else list.splice(i, 1); }
+      }
+    }
+  }
+}
+
 function autoEquipTools() {
   const moved = [];
   for (const it of [...S.inv]) {
@@ -505,6 +545,7 @@ function condLabel(key) {
     see_item: '視界内にアイテム',
     see_any: '視界内に敵かアイテム',
     pile_taken: '遺失物を拾った',
+    revived: '不死鳥の羽が発動した',
     always: '無条件',
   }[key] || key;
 }
@@ -591,8 +632,9 @@ function ruleIssue(rule, equip, pileTaken, pat) {
 function defaultRules(k) {
   if (k === 'A') {
     return [
+      { cond: 'revived', act: 'pat_R' },
       { cond: 'hp_le_50', act: 'pat_R' },
-      { cond: 'area_ge_3', act: 'pat_R' },
+      { cond: 'area_ge_3', act: 'pat_B' }, // Lv3のエリアに着いたら、その周辺を散策するパターンBへ
       { cond: 'items_ge_5', act: 'pat_R' },
       { cond: 'pile_taken', act: 'pat_R' },
       { cond: 'inrange', act: 'attack' },
@@ -604,11 +646,29 @@ function defaultRules(k) {
       { cond: 'always', act: 'dir_4' },
     ];
   }
+  // パターンB：パターンAと同じ戦い方で、遠くへは進まずに今いるエリアを散策する
+  if (k === 'B') {
+    return [
+      { cond: 'revived', act: 'pat_R' },
+      { cond: 'hp_le_50', act: 'pat_R' },
+      { cond: 'items_ge_5', act: 'pat_R' },
+      { cond: 'pile_taken', act: 'pat_R' },
+      { cond: 'inrange', act: 'attack' },
+      { cond: 'pet_ge_12', act: 'move' },
+      { cond: 'pet_ge_5', act: 'wait' },
+      { cond: 'see_enemy', act: 'move' },
+      { cond: 'see_item', act: 'move' },
+      { cond: 'always', act: 'pile' },
+      { cond: 'always', act: 'roam' },
+    ];
+  }
   if (k === 'R') {
     return [
       { cond: 'hp_le_10', act: 'tool_1' }, // 帰還の巻物（持っていない時は無視される）
+      { cond: 'revived', act: 'tool_1' }, // 不死鳥の羽で復活したら、巻物があればすぐ帰る
       { cond: 'hp_le_50', act: 'tool_0' },
       { cond: 'hp_le_10', act: 'castle' },
+      { cond: 'revived', act: 'castle' }, // 巻物が無ければ、戦わずに城へ向かう
       { cond: 'inrange', act: 'attack' },
       { cond: 'hp_le_30', act: 'castle' },
       { cond: 'see_item', act: 'move' },
@@ -691,6 +751,23 @@ function newSave() {
     message: { type: 'info', text: `ようこそ！ 最初は武器も防具もありません。城の近くでアイテムを拾い集めましょう。道具1の回復薬は、城に戻るたびに${POTION_MAX}個まで補充されます。行動タスクを整えたら「城の外へ出撃する」を押してください。北は寒冷地帯、南は火山地帯です。` },
   };
   refillPotion();
+  if (TEST_START) applyTestStart();
+}
+
+// ===== 一時的なテスト用の初期装備（確認が終わったら TEST_START を false にするか、この部分を消す） =====
+// 新しく始めた時（データ初期化を含む）に、オリハルコンの弓+50・オリハルコンの板金鎧+50（防寒・耐熱）・不死鳥の羽（上限の3個）を持たせる
+const TEST_START = true;
+function applyTestStart() {
+  let bow = makeWeapon('bow', 10, 1, false);
+  const bowMat = makeWeapon('bow', 10, 1, false);
+  for (let i = 0; i < 50; i++) bow = synthResult(bow, bowMat);
+  let armor = makeArmor('plate', 10, 1, false);
+  const armorMat = makeArmor('plate', 10, 1, false);
+  for (let i = 0; i < 50; i++) armor = synthResult(armor, armorMat);
+  armor.egos = ['coldRes', 'heatRes'];
+  S.equip.weapon = bow;
+  S.equip.armor = armor;
+  S.equip.tools[toolSlotFor('feather')] = makeTool('feather', TOOL_DEFS.feather.max);
 }
 
 const POTION_MAX = 3;
@@ -757,6 +834,21 @@ function migrateToolSlots() {
 }
 
 // 旧データ：マップの大きさが変わったら、遺失物と出撃中の位置を「城からの向きと距離」が同じ場所へ移す
+// 旧データ：武器と防具で違っていた装備名の頭を、共通の言葉へ付け替える（出撃中のデータも含め、セーブ内の装備をすべて探す）
+function migrateItemNames() {
+  const seen = new Set();
+  const walk = o => {
+    if (!o || typeof o !== 'object' || seen.has(o)) return;
+    seen.add(o);
+    if ((o.kind === 'weapon' || o.kind === 'armor') && typeof o.name === 'string' && o.tier >= 1) {
+      const old = OLD_PREFIX[o.kind][o.tier - 1], now = TIER_PREFIX[o.tier - 1];
+      if (old && old !== now && o.name.startsWith(old)) o.name = now + o.name.slice(old.length);
+    }
+    for (const v of Object.values(o)) walk(v);
+  };
+  walk(S);
+}
+
 function migrateMapSize() {
   const old = S.mapTiles || 512;
   if (old === MAP_TILES) return;
@@ -822,6 +914,8 @@ function loadGame() {
         for (const it of armors) if (it && it.kind === 'armor') it.spd = Math.min(it.spd, ARMOR_BASES[it.base].spd + 0.1);
       }
       migrateMapSize();
+      migrateItemNames();
+      trimToolCaps();
       if (!S.sortie) refillPotion();
       return;
     }

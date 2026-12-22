@@ -73,7 +73,7 @@ function sortieSnapshot() {
   return {
     v: SORTIE_SNAP_V, x: p.x, y: p.y, hp: p.hp, status: G.status,
     bag: G.bag, gold: G.gold, kills: G.kills, maxLv: G.maxLv, pattern: G.pattern, left: G.left,
-    pileTaken: G.pileTaken, tamed: G.tamed, autoSold: G.autoSold, bossDown: G.bossDown, slotUp: G.slotUp || 0, time: G.time, weak: G.weak, abyss: !!G.abyss,
+    pileTaken: G.pileTaken, revived: !!G.revived, tamed: G.tamed, autoSold: G.autoSold, bossDown: G.bossDown, slotUp: G.slotUp || 0, time: G.time, weak: G.weak, abyss: !!G.abyss,
     pets: G.pets.map(pt => ({ x: pt.x, y: pt.y, hp: pt.hp, dead: pt.dead })),
   };
 }
@@ -118,7 +118,7 @@ function buildSortie(snap) {
     left: false, pattern: 'A', activeRule: -1, target: null, time: 0,
     spawnT: 0, zoneT: 0, zoneLv: 1, maxLv: 1, kills: 0, saveT: 3, hudT: 0,
     hudDirty: true, logDirty: true, ending: null,
-    gold: 0, status: newStatus(), tickT: 1, regenT: 3, pileTaken: false, roam: null, tamed: [], autoSold: 0,
+    gold: 0, status: newStatus(), tickT: 1, regenT: 3, pileTaken: false, revived: false, roam: null, tamed: [], autoSold: 0,
     hits: [], lastHit: null, poisoner: null, deathReport: null,
     env: infoAt(sx, sy), curSpeed: st.speed, speedMul: 1,
     bossDown: {}, // この出撃で倒したボス（城に戻ると復活する）
@@ -126,7 +126,7 @@ function buildSortie(snap) {
   if (snap) {
     Object.assign(G, {
       bag: snap.bag, gold: snap.gold, kills: snap.kills, maxLv: snap.maxLv, pattern: snap.pattern, left: snap.left,
-      pileTaken: snap.pileTaken, tamed: snap.tamed, autoSold: snap.autoSold, bossDown: snap.bossDown, time: snap.time,
+      pileTaken: snap.pileTaken, revived: !!snap.revived, tamed: snap.tamed, autoSold: snap.autoSold, bossDown: snap.bossDown, time: snap.time,
       status: Object.assign(newStatus(), snap.status), zoneLv: G.env.lv, weak: !!snap.weak,
     });
     if (snap.slotUp) G.slotUp = snap.slotUp;
@@ -241,7 +241,7 @@ function finishSortie() {
   hideOverlay();
   showCastle();
   for (const c of upgrades) {
-    showToast(`ティアの高い${c.to.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(c.to)}」に持ち替えました（前の装備は倉庫へ）`, 'good', 4000);
+    showToast(`より強い${c.to.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(c.to)}」に持ち替えました（前の装備は倉庫へ）`, 'good', 4000);
   }
   if (synthShort) showToast(`お金が足りず、拾った装備${synthShort}個を自動合成できませんでした`, 'bad', 4000);
   if (type === 'good' && S.autoSortie) startAutoSortieCountdown();
@@ -293,7 +293,10 @@ function enemyCap() { return 16 + G.zoneLv * 1.5; }
 
 // ---------- ボス ----------
 // 奥地の祭壇に近づくとボスが現れる。倒したボスはその出撃中は現れず、城に戻ると（倒れて戻っても）復活する
-const BOSS_APPEAR = 420;
+// ボスは祭壇が画面に入った時に現れる（画面外から遠距離攻撃で一方的に倒せないように）
+function altarOnScreen(l, p) {
+  return Math.abs(wdelta(p.x, l.x)) < VW / 2 && Math.abs(wdelta(p.y, l.y)) < VH / 2;
+}
 const BOSS_LEASH = LAIR_RADIUS * TILE + 40; // 勇者が祭壇からこれより離れると追うのをやめて祭壇へ戻る
 
 function bossIndex(key) { return ENEMY_DEFS.findIndex(d => d.boss === key && !d.phase2); }
@@ -301,12 +304,13 @@ function bossIndex(key) { return ENEMY_DEFS.findIndex(d => d.boss === key && !d.
 function updateBosses() {
   const p = G.player;
   for (const l of LAIRS) {
-    if (!lairFound(l.key) && Math.abs(wdelta(p.x, l.x)) < VW / 2 && Math.abs(wdelta(p.y, l.y)) < VH / 2) {
+    const onScreen = altarOnScreen(l, p);
+    if (!lairFound(l.key) && onScreen) {
       discoverLair(l);
       addLog(`${l.name}の祭壇を見つけた！（ミニマップに表示されます）`);
     }
     if (G.bossDown[l.key] || G.enemies.some(e => !e.dead && e.d.boss === l.key)) continue;
-    if (wdist(p.x, p.y, l.x, l.y) > BOSS_APPEAR) continue;
+    if (!onScreen) continue;
     const e = makeEnemy(bossIndex(l.key), l.x, l.y);
     e.lair = l;
     if (e.d.special) e.spT = rand(e.d.special.every[0], e.d.special.every[1]);
@@ -381,7 +385,7 @@ function bossDefeated(e) {
     // 魔境の王だけが落とすティア11の装備（武器か防具のどれか1つ）
     const t11 = Math.random() < 0.5 ? makeWeapon(choice(Object.keys(WEAPON_BASES)), 11) : makeArmor(choice(Object.keys(ARMOR_BASES)), 11);
     drops.push(t11);
-    addLog(`ティア11の装備「${t11.name}」が落ちた！`);
+    addLog(`最強の「魔王」の装備「${t11.name}」が落ちた！`);
   }
   drops.forEach((item, i) => {
     const a = i * Math.PI * 2 / drops.length;
@@ -499,6 +503,7 @@ function evalCond(cond) {
   }
   if (cond === 'always') return { target: null };
   if (cond === 'pile_taken') return G.pileTaken ? { target: null } : null;
+  if (cond === 'revived') return G.revived ? { target: null } : null; // この出撃で不死鳥の羽が発動した
   let best = null, bd = Infinity;
   const consider = (o, ok) => { if (ok && o._d < bd) { bd = o._d; best = o; } };
   if (cond === 'inrange' || cond === 'inrange_any') {
@@ -1069,6 +1074,7 @@ function handleZeroHp() {
     const t = S.equip.tools[i];
     if (t && TOOL_DEFS[t.base].use === 'passive') {
       consumeTool(i);
+      G.revived = true;
       p.hp = G.st.maxHp;
       G.fx.push({ type: 'revive', x: p.x, y: p.y - 5, t: 0, dur: 0.8 });
       addText(p.x, p.y - 22, '復活！', '#ffd23f');
@@ -1100,6 +1106,16 @@ function pickup(it) {
     G.pileTaken = true;
     addLog(`遺失物を回収した（${items.length}個）`);
     addText(it.x, it.y - 12, '遺失物を回収！', '#ffd23f');
+  } else if (it.item.kind === 'tool' && TOOL_DEFS[it.item.base].max && ownedToolCount(it.item.base) + it.item.count > TOOL_DEFS[it.item.base].max) {
+    // 上限まで持っている道具は、入りきらない分をその場で売却する
+    const d = TOOL_DEFS[it.item.base];
+    const room = Math.max(0, d.max - ownedToolCount(it.item.base));
+    const over = it.item.count - room;
+    if (room > 0) G.bag.push(Object.assign({}, it.item, { uid: nextUid(), count: room }));
+    const price = over * d.price;
+    G.gold += price;
+    addLog(`${d.name}は${d.max}個までしか持てないため、${over}個を売却した（+${price}ゴールド）`);
+    addText(it.x, it.y - 12, `売却 +${price}ゴールド`, '#ffd23f');
   } else if (autoSells(it.item)) {
     const price = sellPrice(it.item);
     G.gold += price;

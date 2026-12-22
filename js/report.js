@@ -126,7 +126,7 @@ function buildAdvice(c) {
   if (eq.weapon && eq.armor) {
     const weakest = Math.min(eq.weapon.tier, eq.armor.tier);
     if (maxEnemyLv - weakest >= 2) {
-      adv.push(`Lv${maxEnemyLv}の敵に対して装備が弱めです（武器ティア${eq.weapon.tier}・防具ティア${eq.armor.tier}）。手前のエリアで装備を集めるか、鍛冶屋で合成して強化しましょう。`);
+      adv.push(`Lv${maxEnemyLv}の敵に対して装備が弱めです（武器は${tierName(eq.weapon.tier)}・防具は${tierName(eq.armor.tier)}）。手前のエリアで装備を集めるか、鍛冶屋で合成して強化しましょう。`);
     }
   }
   if (eq.weapon && itemTraits(eq.weapon).includes('closeWeak') && chasing >= 2) {
