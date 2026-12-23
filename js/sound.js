@@ -5,7 +5,7 @@
 // 設定（ON/OFF・音量）はセーブとは別に保存し、データを初期化しても残す。
 
 const SOUND_KEY = 'dotquest_sound_v1';
-const sound = { on: true, vol: 50, ctx: null, master: null, blocked: false, last: {}, voices: [], park: false, parkT: null };
+const sound = { on: true, vol: 50, bgm: true, ctx: null, master: null, blocked: false, last: {}, voices: [], park: false, parkT: null };
 
 // 音の部品。w: 波形（noise は雑音） f: 高さ to: 鳴り終わりの高さ t: 鳴り始め d: 長さ v: 大きさ
 // gap: 同じ音を続けて鳴らさない間隔（実時間の秒。早送り中でも鳴りすぎないように） low: 他の音が多い時は鳴らさない音
@@ -104,12 +104,17 @@ function playSfx(name) {
 }
 
 // オーディオは音が鳴っていなくても動き続けて電池を使う（端末が熱くなる）ので、
-// 城にいる間（鳴るのはボタンの音くらい）は、鳴り終わったら止めておく。出撃・アリーナに出る時に動かし直す
+// 城にいて曲も流れていない間（鳴るのはボタンの音くらい）は、鳴り終わったら止めておく。出撃・アリーナに出る時に動かし直す
 function parkSound() {
   sound.park = true;
   clearTimeout(sound.parkT);
   const ctx = sound.ctx;
-  if (!ctx || ctx.state !== 'running') return;
+  if (!ctx) return;
+  if (bgmEnabled() && !bgm.rest) { // 城の曲が流れる間は動かしておく（曲が休みに入る時に、もう一度ここへ来る）
+    if (ctx.state === 'suspended' && !document.hidden) ctx.resume().catch(() => {});
+    return;
+  }
+  if (ctx.state !== 'running') return;
   const left = Math.max(0, ...sound.voices.map(end => end - ctx.currentTime));
   sound.parkT = setTimeout(() => { if (sound.park && ctx.state === 'running') ctx.suspend().catch(() => {}); }, (left + 0.5) * 1000);
 }
@@ -144,20 +149,23 @@ function unlockSound() {
     limiter.connect(sound.ctx.destination);
     applySoundVolume();
     if (sound.park) parkSound();
+    updateBgm();
     return;
   }
   // 城で止めている間は、タップのたびに動かさない（音を鳴らす時だけ playSfx が動かす）
-  if (!sound.park && sound.ctx.state !== 'running') sound.ctx.resume().catch(() => { /* 次の操作でもう一度試す */ });
+  if ((!sound.park || (bgmEnabled() && !bgm.rest)) && sound.ctx.state !== 'running') sound.ctx.resume().catch(() => { /* 次の操作でもう一度試す */ });
 }
 
 function saveSound() {
-  try { localStorage.setItem(SOUND_KEY, JSON.stringify({ on: sound.on, vol: sound.vol })); } catch (e) { /* 保存不可の環境では無視 */ }
+  try { localStorage.setItem(SOUND_KEY, JSON.stringify({ on: sound.on, vol: sound.vol, bgm: sound.bgm })); } catch (e) { /* 保存不可の環境では無視 */ }
 }
 
 function renderSound() {
   const on = sound.on && sound.vol > 0;
   $('#sound-btn').textContent = T`音：${on ? 'ON' : 'OFF'}`;
   $('#sound-btn').classList.toggle('on', on);
+  $('#bgm-btn').textContent = T`曲：${on && sound.bgm ? 'ON' : 'OFF'}`;
+  $('#bgm-btn').classList.toggle('on', on && sound.bgm);
   $('#sound-vol').value = sound.vol;
   $('#hud-sound').classList.toggle('off', !on);
   $('#hud-sound').title = on ? T('音を消す') : T('音を鳴らす');
@@ -166,9 +174,13 @@ function renderSound() {
 function setupSound() {
   try {
     const s = JSON.parse(localStorage.getItem(SOUND_KEY));
-    if (s) { sound.on = s.on !== false; if (s.vol >= 0 && s.vol <= 100) sound.vol = +s.vol; }
+    if (s) { sound.on = s.on !== false; sound.bgm = s.bgm !== false; if (s.vol >= 0 && s.vol <= 100) sound.vol = +s.vol; }
   } catch (e) { /* 壊れていれば初期設定 */ }
-  const commit = () => { applySoundVolume(); saveSound(); renderSound(); };
+  const commit = () => {
+    applySoundVolume(); saveSound(); renderSound();
+    if (sound.park) { if (bgmEnabled()) startCastleBgm(); parkSound(); }
+    updateBgm();
+  };
   const toggle = () => {
     sound.on = !(sound.on && sound.vol > 0);
     if (sound.on && !sound.vol) sound.vol = 50;
@@ -176,6 +188,12 @@ function setupSound() {
   };
   $('#sound-btn').onclick = toggle;
   $('#hud-sound').onclick = toggle;
+  $('#bgm-btn').onclick = () => { // 音全体がOFFの時に曲をONにしたら、音もONにする
+    const on = !bgmEnabled();
+    if (on && !(sound.on && sound.vol > 0)) toggle();
+    sound.bgm = on;
+    commit();
+  };
   $('#sound-vol').oninput = e => { sound.vol = +e.target.value; sound.on = sound.vol > 0; commit(); };
   $('#sound-vol').onchange = () => playSfx('pickup'); // 音量を決めた時に試しに鳴らす
   for (const ev of ['pointerdown', 'pointerup', 'keydown']) document.addEventListener(ev, unlockSound, true);

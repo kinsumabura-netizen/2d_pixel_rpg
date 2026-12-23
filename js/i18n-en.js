@@ -23,6 +23,7 @@ const EN = {
 
   // ---------- 音（sound.js） ----------
   '音：{0}': 'Sound: {0}',
+  '曲：{0}': 'Music: {0}',
   '音を消す': 'Mute',
   '音を鳴らす': 'Unmute',
 
@@ -802,6 +803,7 @@ const EN_PAGE = {
   'ドットオートクエスト': 'Pixel Auto Quest',
   '〜城の中〜': '- Castle -',
   '音：ON': 'Sound: ON',
+  '曲：ON': 'Music: ON',
   '音量': 'Volume',
   'トロフィー': 'Trophies',
   '前回倒れた時の原因とアドバイス': 'Last defeat: cause & advice',

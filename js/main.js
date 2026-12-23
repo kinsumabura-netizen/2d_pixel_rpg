@@ -31,7 +31,7 @@ function frame(now) {
       }
       if (n >= 30) acc = 0;
     }
-    if (G) render();
+    if (G) { render(); updateBgm(); }
   }
 }
 
