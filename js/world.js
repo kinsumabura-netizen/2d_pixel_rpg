@@ -2,21 +2,21 @@
 
 // env: 'cold' / 'hot' は環境による状態異常の原因になる。sev は厳しさ
 const BIOMES = {
-  grass: { name: '草原', colors: ['#6cbf4f', '#64b548'], decor: [['flower', 0.06], ['tuft', 0.12], ['tree', 0.02]] },
-  forest: { name: '森', colors: ['#438a38', '#3e8134'], decor: [['tree', 0.16], ['tuft', 0.08], ['flower', 0.01]] },
-  deepforest: { name: '深い森', colors: ['#36732e', '#326b2a'], decor: [['treeD', 0.28], ['tuft', 0.06]] },
-  wasteland: { name: '荒野', colors: ['#c4a35c', '#bc9a54'], decor: [['rockS', 0.05], ['dead', 0.03], ['cactus', 0.01]] },
-  desert: { name: '砂漠', colors: ['#d2b874', '#cbb06b'], decor: [['cactus', 0.04], ['rockS', 0.02]] },
-  badlands: { name: '岩石地帯', colors: ['#8a7a6a', '#827262'], decor: [['rockB', 0.08], ['dead', 0.02]] },
-  dark: { name: '魔境', colors: ['#4a3d5c', '#433754'], decor: [['crystalP', 0.05], ['dead', 0.04], ['rockV', 0.02]] },
-  snow: { name: '雪原', colors: ['#e8eff5', '#e0e8ef'], decor: [['pineS', 0.12], ['rockW', 0.02]], env: 'cold', sev: 1 },
-  ice: { name: '氷原', colors: ['#bfe0f2', '#b4d8ec'], decor: [['crystalI', 0.05], ['pineS', 0.03], ['rockW', 0.02]], env: 'cold', sev: 2 },
-  volcano: { name: '火山地帯', colors: ['#55413d', '#4d3a37'], decor: [['rockV', 0.05], ['lava', 0.04]], env: 'hot', sev: 1 },
-  lava: { name: '溶岩地帯', colors: ['#3d2b29', '#362523'], decor: [['rockV', 0.04], ['lava', 0.12]], env: 'hot', sev: 2 },
+  grass: { name: T('草原'), colors: ['#6cbf4f', '#64b548'], decor: [['flower', 0.06], ['tuft', 0.12], ['tree', 0.02]] },
+  forest: { name: T('森'), colors: ['#438a38', '#3e8134'], decor: [['tree', 0.16], ['tuft', 0.08], ['flower', 0.01]] },
+  deepforest: { name: T('深い森'), colors: ['#36732e', '#326b2a'], decor: [['treeD', 0.28], ['tuft', 0.06]] },
+  wasteland: { name: T('荒野'), colors: ['#c4a35c', '#bc9a54'], decor: [['rockS', 0.05], ['dead', 0.03], ['cactus', 0.01]] },
+  desert: { name: T('砂漠'), colors: ['#d2b874', '#cbb06b'], decor: [['cactus', 0.04], ['rockS', 0.02]] },
+  badlands: { name: T('岩石地帯'), colors: ['#8a7a6a', '#827262'], decor: [['rockB', 0.08], ['dead', 0.02]] },
+  dark: { name: T('魔境'), colors: ['#4a3d5c', '#433754'], decor: [['crystalP', 0.05], ['dead', 0.04], ['rockV', 0.02]] },
+  snow: { name: T('雪原'), colors: ['#e8eff5', '#e0e8ef'], decor: [['pineS', 0.12], ['rockW', 0.02]], env: 'cold', sev: 1 },
+  ice: { name: T('氷原'), colors: ['#bfe0f2', '#b4d8ec'], decor: [['crystalI', 0.05], ['pineS', 0.03], ['rockW', 0.02]], env: 'cold', sev: 2 },
+  volcano: { name: T('火山地帯'), colors: ['#55413d', '#4d3a37'], decor: [['rockV', 0.05], ['lava', 0.04]], env: 'hot', sev: 1 },
+  lava: { name: T('溶岩地帯'), colors: ['#3d2b29', '#362523'], decor: [['rockV', 0.04], ['lava', 0.12]], env: 'hot', sev: 2 },
   // Lv10の奥地（ボスの居場所）。中心の祭壇まわりは arena 色の石畳になる
-  abyss: { name: '魔境の最奥', colors: ['#2f2340', '#2a1f3a'], arena: ['#4a3f5a', '#433852'], decor: [['crystalP', 0.10], ['dead', 0.05], ['rockV', 0.03]] },
-  glacier: { name: '凍てつく最奥', colors: ['#9cc6e2', '#93bedb'], arena: ['#d4e6f2', '#cadeec'], decor: [['crystalI', 0.12], ['rockW', 0.03]], env: 'cold', sev: 2 },
-  crater: { name: '灼熱の火口', colors: ['#2a1a18', '#241614'], arena: ['#5e3a30', '#56342b'], decor: [['lava', 0.20], ['rockV', 0.05]], env: 'hot', sev: 2 },
+  abyss: { name: T('魔境の最奥'), colors: ['#2f2340', '#2a1f3a'], arena: ['#4a3f5a', '#433852'], decor: [['crystalP', 0.10], ['dead', 0.05], ['rockV', 0.03]] },
+  glacier: { name: T('凍てつく最奥'), colors: ['#9cc6e2', '#93bedb'], arena: ['#d4e6f2', '#cadeec'], decor: [['crystalI', 0.12], ['rockW', 0.03]], env: 'cold', sev: 2 },
+  crater: { name: T('灼熱の火口'), colors: ['#2a1a18', '#241614'], arena: ['#5e3a30', '#56342b'], decor: [['lava', 0.20], ['rockV', 0.05]], env: 'hot', sev: 2 },
 };
 
 // Lv10の奥地。城から見た位置（マス）で指定する。ボスを置くときは LAIRS の x, y（ワールド座標）が祭壇の位置になる

@@ -53,12 +53,12 @@ function init() {
   $('#add-rule').onclick = addRule;
   $('#reset-rules').onclick = resetRules;
   $('#wipe').onclick = () => {
-    gameConfirm('すべてのデータ（装備・所持品・記録）を消去して最初からやり直しますか？', () => {
+    gameConfirm(T('すべてのデータ（装備・所持品・記録）を消去して最初からやり直しますか？'), () => {
       newSave();
       saveGame();
       minimapBase = null; // 見つけた祭壇の表示を消す
       renderCastle();
-    }, { okLabel: '消去する', danger: true });
+    }, { okLabel: T('消去する'), danger: true });
   };
   document.querySelectorAll('#inv-tabs button').forEach(b => {
     b.onclick = () => { invFilter = b.dataset.f; renderInventory(); };
@@ -82,20 +82,20 @@ function init() {
   $('#hud-rules').onclick = () => { if ($('#hud').classList.contains('rules-open')) toggleRules(); };
   $('#go-home').onclick = () => {
     if (!G || G.ending || G.arena || G.pattern === 'R') return;
-    if (!enabledRules('R').length) { gameAlert('帰城の有効なタスクが1つもないため、切り替えられません。'); return; }
+    if (!enabledRules('R').length) { gameAlert(T('帰城の有効なタスクが1つもないため、切り替えられません。')); return; }
     switchPattern('R');
   };
   $('#giveup').onclick = () => {
     if (!G || G.ending) return;
     if (G.arena) {
-      gameConfirm('試合をやめて城に戻りますか？\nここまでのペットの成長と記録は残ります。', () => {
+      gameConfirm(T('試合をやめて城に戻りますか？\nここまでのペットの成長と記録は残ります。'), () => {
         if (G && !G.ending) endArena('leave');
-      }, { okLabel: '退場する' });
+      }, { okLabel: T('退場する') });
       return;
     }
-    gameConfirm('あきらめて城に戻りますか？\n倒れた扱いになり、装備はこの場所に落とし、拾ったアイテムは失われます。', () => {
+    gameConfirm(T('あきらめて城に戻りますか？\n倒れた扱いになり、装備はこの場所に落とし、拾ったアイテムは失われます。'), () => {
       if (G && !G.ending) endSortie('giveup');
-    }, { okLabel: 'あきらめる', danger: true });
+    }, { okLabel: T('あきらめる'), danger: true });
   };
   window.addEventListener('resize', () => { if (G) resizeField(); });
   setupFoldablePanels();
@@ -135,8 +135,8 @@ function setupFoldablePanels() {
     h2.appendChild(mark);
     const apply = collapsed => {
       panel.classList.toggle('collapsed', collapsed);
-      mark.textContent = collapsed ? '▶ 開く' : '▼ 閉じる';
-      h2.title = collapsed ? 'クリックで開く' : 'クリックで折りたたむ';
+      mark.textContent = collapsed ? T('▶ 開く') : T('▼ 閉じる');
+      h2.title = collapsed ? T('クリックで開く') : T('クリックで折りたたむ');
     };
     panelFolders[id] = apply;
     apply(folded.includes(id));

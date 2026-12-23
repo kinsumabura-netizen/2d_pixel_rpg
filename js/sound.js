@@ -156,11 +156,11 @@ function saveSound() {
 
 function renderSound() {
   const on = sound.on && sound.vol > 0;
-  $('#sound-btn').textContent = `音：${on ? 'ON' : 'OFF'}`;
+  $('#sound-btn').textContent = T`音：${on ? 'ON' : 'OFF'}`;
   $('#sound-btn').classList.toggle('on', on);
   $('#sound-vol').value = sound.vol;
   $('#hud-sound').classList.toggle('off', !on);
-  $('#hud-sound').title = on ? '音を消す' : '音を鳴らす';
+  $('#hud-sound').title = on ? T('音を消す') : T('音を鳴らす');
 }
 
 function setupSound() {

@@ -69,7 +69,7 @@ function startSortie() {
   const filled = S.autoSortie ? autoEquipEmpty() : []; // 倒れた後など、装備が無いまま出撃しないように
   buildSortie(null);
   playSfx('depart');
-  for (const it of filled) addLog(`${itemDisplayName(it)}を自動で装備した`);
+  for (const it of filled) addLog(T`${itemDisplayName(it)}を自動で装備した`);
 }
 
 // ページを閉じた時の出撃の続きから再開する（敵と地面のアイテムは作り直す）
@@ -94,17 +94,17 @@ function keyItemHint() {
   const lines = [];
   if (!heroWeaponKeyed()) {
     lines.push(owned('keyW')
-      ? `持ち帰った${TOOL_DEFS.keyW.name}から、熱い脈動を感じる…。鍛冶屋で武器に宿せば、あの王にも刃が届くのではないか。`
-      : 'あの地の王には、どんな武器も通じない気がする…。南の果ての火口に棲む竜の心臓には、魔を焼く力が宿るという言い伝えがある。');
+      ? T`持ち帰った${TOOL_DEFS.keyW.name}から、熱い脈動を感じる…。鍛冶屋で武器に宿せば、あの王にも刃が届くのではないか。`
+      : T('あの地の王には、どんな武器も通じない気がする…。南の果ての火口に棲む竜の心臓には、魔を焼く力が宿るという言い伝えがある。'));
   }
   if (!heroArmorKeyed()) {
     lines.push(owned('keyA')
-      ? `持ち帰った${TOOL_DEFS.keyA.name}が、静かに冷気を放っている…。鍛冶屋で防具に宿せば、あの恐ろしい波動にも耐えられるかもしれない。`
-      : 'あの地に満ちる波動は、どんな鎧も貫いてしまいそうだ…。北の果ての凍てつく地には、波動を退ける護符を守る巨人がいるらしい。');
+      ? T`持ち帰った${TOOL_DEFS.keyA.name}が、静かに冷気を放っている…。鍛冶屋で防具に宿せば、あの恐ろしい波動にも耐えられるかもしれない。`
+      : T('あの地に満ちる波動は、どんな鎧も貫いてしまいそうだ…。北の果ての凍てつく地には、波動を退ける護符を守る巨人がいるらしい。'));
   }
   if (!lines.length) return '';
-  return '<div class="lore-note"><b>魔境の最奥から戻った勇者は、こうつぶやいた。</b><br>'
-    + lines.map(l => `「${escapeHtml(l)}」`).join('<br>') + '</div>';
+  return T('<div class="lore-note"><b>魔境の最奥から戻った勇者は、こうつぶやいた。</b><br>')
+    + lines.map(l => T`「${escapeHtml(l)}」`).join('<br>') + '</div>';
 }
 
 function isResumable(snap) { return !!snap && snap.v === SORTIE_SNAP_V; }
@@ -162,10 +162,10 @@ function buildSortie(snap) {
   // 再開した時は、敵とアイテムを画面のすぐ外に出し直す（開いた瞬間に目の前に敵がいる状態にはしない）
   for (let i = 0; i < 200 && G.enemies.length < 12; i++) trySpawnEnemy(!snap);
   for (let i = 0; i < 100 && G.items.filter(it => !it.pile).length < 4; i++) trySpawnItem(!snap);
-  addLog(snap ? '前回の続きから冒険を再開した' : '城を出発した');
+  addLog(snap ? T('前回の続きから冒険を再開した') : T('城を出発した'));
   if (first) {
-    addLog('勇者は「行動タスク」に従って自動で戦い、アイテムを拾います');
-    addLog('HPが減ったり装備を集めたりすると、自動で城へ帰ります');
+    addLog(T('勇者は「行動タスク」に従って自動で戦い、アイテムを拾います'));
+    addLog(T('HPが減ったり装備を集めたりすると、自動で城へ帰ります'));
   }
   showField();
   // 2回目の出撃までに早送りを一度も使っていなければ、ゲームを止めて早送りボタンを教える
@@ -178,7 +178,7 @@ function endSortie(reason) {
   playSfx(reason === 'death' || reason === 'giveup' ? 'death' : 'home');
   G.deathX = G.player.x;
   G.deathY = G.player.y;
-  const text = { return: '城に帰還した！', scroll: '帰還の巻物で城へ戻った！', death: '力尽きた…', giveup: 'あきらめて城へ戻る…' }[reason];
+  const text = { return: T('城に帰還した！'), scroll: T('帰還の巻物で城へ戻った！'), death: T('力尽きた…'), giveup: T('あきらめて城へ戻る…') }[reason];
   showOverlay(text, reason === 'death' || reason === 'giveup');
 }
 
@@ -197,29 +197,29 @@ function finishSortie() {
     S.gold += G.gold;
     refillPotion();
     const equipped = autoEquipTools();
-    html = escapeHtml(r === 'scroll' ? '帰還の巻物で城に戻りました。' : '無事に城へ帰還しました。');
-    if (G.gold) html += `<br>持ち帰ったお金：<span class="gold">${G.gold}ゴールド</span>`;
-    if (G.autoSold) html += `（自動売却した装備${G.autoSold}個の代金を含む）`;
+    html = escapeHtml(r === 'scroll' ? T('帰還の巻物で城に戻りました。') : T('無事に城へ帰還しました。'));
+    if (G.gold) html += T`<br>持ち帰ったお金：<span class="gold">${G.gold}ゴールド</span>`;
+    if (G.autoSold) html += T`（自動売却した装備${G.autoSold}個の代金を含む）`;
     html += G.bag.length
-      ? `<br>持ち帰ったアイテム：${G.bag.map(it => `<span class="t${it.tier || 0}">${escapeHtml(itemDisplayName(it))}</span>`).join('、')}`
-      : '<br>持ち帰ったアイテムはありません。';
-    if (equipped.length) html += `<br>道具欄に入れた道具：${escapeHtml(equipped.join('、'))}`;
+      ? T`<br>持ち帰ったアイテム：${G.bag.map(it => `<span class="t${it.tier || 0}">${escapeHtml(itemDisplayName(it))}</span>`).join(T('、'))}`
+      : T('<br>持ち帰ったアイテムはありません。');
+    if (equipped.length) html += T`<br>道具欄に入れた道具：${escapeHtml(equipped.join(T('、')))}`;
     if (S.autoSortie) {
       filled = autoEquipEmpty();
-      for (const it of filled) html += `<br>自動で装備：<span class="t${it.tier}">${escapeHtml(itemDisplayName(it))}</span>`;
+      for (const it of filled) html += T`<br>自動で装備：<span class="t${it.tier}">${escapeHtml(itemDisplayName(it))}</span>`;
     }
     const recovered = G.bag.filter(it => G.recovered.includes(it.uid));
     if (S.autoSortie || S.autoSynth) {
       reclaimed = reclaimGear(recovered);
-      for (const c of reclaimed) html += `<br>取り戻した装備に持ち替え：${escapeHtml(itemDisplayName(c.from))} → <span class="t${c.to.tier}">${escapeHtml(itemDisplayName(c.to))}</span>（前の装備は所持品へ）`;
+      for (const c of reclaimed) html += T`<br>取り戻した装備に持ち替え：${escapeHtml(itemDisplayName(c.from))} → <span class="t${c.to.tier}">${escapeHtml(itemDisplayName(c.to))}</span>（前の装備は所持品へ）`;
     }
     if (S.autoSynth && S.autoSortie) {
       upgrades = autoUpgrade(G.bag, [...filled, ...reclaimed.map(c => c.to)]);
-      for (const c of upgrades) html += `<br>装備を持ち替え：${escapeHtml(itemDisplayName(c.from))} → <span class="t${c.to.tier}">${escapeHtml(itemDisplayName(c.to))}</span>（前の装備はロックして倉庫へ）`;
+      for (const c of upgrades) html += T`<br>装備を持ち替え：${escapeHtml(itemDisplayName(c.from))} → <span class="t${c.to.tier}">${escapeHtml(itemDisplayName(c.to))}</span>（前の装備はロックして倉庫へ）`;
     }
     if (S.autoSynth) {
       const res = autoSynth(G.bag, recovered);
-      for (const d of res.done) html += `<br>自動合成：<span class="t${d.base.tier}">${escapeHtml(itemDisplayName(d.base))}</span>（素材${d.n}個）`;
+      for (const d of res.done) html += T`<br>自動合成：<span class="t${d.base.tier}">${escapeHtml(itemDisplayName(d.base))}</span>（素材${d.n}個）`;
       synthShort = res.short;
       if (res.done.length) playSfx('synth');
     }
@@ -228,25 +228,25 @@ function finishSortie() {
     const recovered = G.bag.filter(it => G.recovered.includes(it.uid));
     const lost = G.bag.length - recovered.length;
     const dropped = applyDeath(G.deathX, G.deathY, recovered);
-    html = escapeHtml(r === 'giveup' ? 'あきらめて城に戻りました（倒れた扱い）。' : '力尽きて倒れてしまいました…');
-    if (dropped.length) html += `<br>装備していたアイテム${recovered.length ? 'と、回収した遺失物' : ''}は倒れた場所に落としました。回収しに行きましょう。`;
-    if (lost) html += `<br>拾ったアイテム${lost}個は失われました。`;
-    if (G.gold) html += `<br>手に入れたお金${G.gold}ゴールドは失われました。`;
+    html = escapeHtml(r === 'giveup' ? T('あきらめて城に戻りました（倒れた扱い）。') : T('力尽きて倒れてしまいました…'));
+    if (dropped.length) html += T`<br>装備していたアイテム${recovered.length ? T('と、回収した遺失物') : ''}は倒れた場所に落としました。回収しに行きましょう。`;
+    if (lost) html += T`<br>拾ったアイテム${lost}個は失われました。`;
+    if (G.gold) html += T`<br>手に入れたお金${G.gold}ゴールドは失われました。`;
     if (G.deathReport) {
       S.lastDeath = G.deathReport;
-      html += '<br><button class="report-btn" data-report>倒れた原因とアドバイスを聞く</button>';
+      html += T('<br><button class="report-btn" data-report>倒れた原因とアドバイスを聞く</button>');
     }
     if (S.autoSortie) {
       // 素手のまま出撃しないように、所持品の装備を身につけてから連続出撃をOFFにする
       filled = autoEquipEmpty();
-      for (const it of filled) html += `<br>自動で装備：<span class="t${it.tier}">${escapeHtml(itemDisplayName(it))}</span>`;
+      for (const it of filled) html += T`<br>自動で装備：<span class="t${it.tier}">${escapeHtml(itemDisplayName(it))}</span>`;
       S.autoSortie = false;
-      html += '<br>倒れたため、連続出撃をOFFにしました。装備を整えてから出撃しましょう。';
+      html += T('<br>倒れたため、連続出撃をOFFにしました。装備を整えてから出撃しましょう。');
     }
   }
-  if (G.slotUp) html += `<br><span class="pet-line">連れ歩けるペットの枠が増えました（${G.slotUp}匹まで）</span>`;
-  if (G.tamed.length) html += `<br>仲間になったペット：<span class="pet-line">${G.tamed.map(escapeHtml).join('、')}</span>`;
-  html += `<br><small>撃破 ${G.kills}体 ／ 最深 Lv${G.maxLv}</small>`;
+  if (G.slotUp) html += T`<br><span class="pet-line">連れ歩けるペットの枠が増えました（${G.slotUp}匹まで）</span>`;
+  if (G.tamed.length) html += T`<br>仲間になったペット：<span class="pet-line">${G.tamed.map(escapeHtml).join(T('、'))}</span>`;
+  html += T`<br><small>撃破 ${G.kills}体 ／ 最深 Lv${G.maxLv}</small>`;
   // 初回は自動で出撃したので、帰ってきた城で何ができるかをここで紹介する
   if (S.stats.sorties === 1) html += '<br><br>' + escapeHtml(castleIntroText());
   if (G.tamed.length && !S.ranchUnlocked) {
@@ -259,10 +259,10 @@ function finishSortie() {
   S.stats.maxLv = Math.max(S.stats.maxLv, G.maxLv);
   // 最深Lv10に初めて届いた時は、行き先に「〜の果て」が加わったことを教える（気づかないままになりやすいため）
   if (!endsWere && endsUnlocked()) {
-    html += '<div class="unlock-note"><b>新しい行き先が増えました！</b><br>'
-      + '行動タスクの「進む」→「方角」で、<b>北の果て・南の果て・東の果て・西の果て</b>を選べるようになりました。'
-      + '果てには、強大なボスが待つ祭壇があります。<br>'
-      + '「今いるエリアがLv○以上 → 帰城」をOFFにして、果てを目指してみましょう。</div>';
+    html += T('<div class="unlock-note"><b>新しい行き先が増えました！</b><br>')
+      + T('行動タスクの「進む」→「方角」で、<b>北の果て・南の果て・東の果て・西の果て</b>を選べるようになりました。')
+      + T('果てには、強大なボスが待つ祭壇があります。<br>')
+      + T('「今いるエリアがLv○以上 → 帰城」をOFFにして、果てを目指してみましょう。</div>');
   }
   S.sortie = null;
   S.message = { type, html };
@@ -270,12 +270,12 @@ function finishSortie() {
   G = null;
   hideOverlay();
   showCastle();
-  for (const it of filled) showToast(`${it.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(it)}」を自動で装備しました`, 'good', 4000);
-  for (const c of reclaimed) showToast(`取り戻した${c.to.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(c.to)}」に持ち替えました`, 'good', 4000);
+  for (const it of filled) showToast(T`${it.kind === 'weapon' ? T('武器') : T('防具')}「${itemDisplayName(it)}」を自動で装備しました`, 'good', 4000);
+  for (const c of reclaimed) showToast(T`取り戻した${c.to.kind === 'weapon' ? T('武器') : T('防具')}「${itemDisplayName(c.to)}」に持ち替えました`, 'good', 4000);
   for (const c of upgrades) {
-    showToast(`より強い${c.to.kind === 'weapon' ? '武器' : '防具'}「${itemDisplayName(c.to)}」に持ち替えました（前の装備は倉庫へ）`, 'good', 4000);
+    showToast(T`より強い${c.to.kind === 'weapon' ? T('武器') : T('防具')}「${itemDisplayName(c.to)}」に持ち替えました（前の装備は倉庫へ）`, 'good', 4000);
   }
-  if (synthShort) showToast(`お金が足りず、拾った装備${synthShort}個を自動合成できませんでした`, 'bad', 4000);
+  if (synthShort) showToast(T`お金が足りず、拾った装備${synthShort}個を自動合成できませんでした`, 'bad', 4000);
   if (type === 'good' && S.autoSortie) startAutoSortieCountdown();
   if (type === 'good') showGearTip();
 }
@@ -342,7 +342,7 @@ function updateBosses() {
     const onScreen = altarOnScreen(l, p);
     if (!lairFound(l.key) && onScreen) {
       discoverLair(l);
-      addLog(`${l.name}の祭壇を見つけた！（ミニマップに表示されます）`);
+      addLog(T`${l.name}の祭壇を見つけた！（ミニマップに表示されます）`);
     }
     if (G.bossDown[l.key] || G.enemies.some(e => !e.dead && e.d.boss === l.key)) continue;
     if (!onScreen || wdist(p.x, p.y, l.x, l.y) > BOSS_APPEAR) continue;
@@ -350,7 +350,7 @@ function updateBosses() {
     e.lair = l;
     if (e.d.special) e.spT = rand(e.d.special.every[0], e.d.special.every[1]);
     G.enemies.push(e);
-    addLog(`${l.name}の祭壇に${e.d.name}が待ち構えている…`);
+    addLog(T`${l.name}の祭壇に${e.d.name}が待ち構えている…`);
     playSfx('boss');
   }
 }
@@ -371,8 +371,8 @@ function updateBossSpecial(e, dt) {
   if (e.spT > 0) return false;
   e.charge = sp.charge;
   e.spT = rand(sp.every[0], sp.every[1]);
-  addText(e.x, e.y - 12 * e.d.scale - 10, `${sp.name}の構え！`, '#ff5a5a');
-  addLog(`${e.d.name}が${sp.name}の構えをとった！`);
+  addText(e.x, e.y - 12 * e.d.scale - 10, T`${sp.name}の構え！`, '#ff5a5a');
+  addLog(T`${e.d.name}が${sp.name}の構えをとった！`);
   playSfx('charge');
   return true;
 }
@@ -393,7 +393,7 @@ function fireBossSpecial(e) {
     p.hp -= dmg;
     p.flash = 0.3;
     addText(p.x, p.y - 16, String(dmg), '#ff5a5a');
-    recordHit(`${e.d.name}（Lv${e.lv}）の${sp.name}`, dmg, 'enemy', {
+    recordHit(T`${e.d.name}（Lv${e.lv}）の${sp.name}`, dmg, 'enemy', {
       lv: e.lv, enemy: e.d.name, eRange: sp.radius, eSpeed: e.d.speed, special: sp.name, keyed: heroArmorKeyed(),
     });
   }
@@ -413,26 +413,26 @@ function gainTrophy(id, at, dy = 0) {
   const t = TROPHIES.find(x => x.id === id);
   playSfx('trophy');
   if (G) {
-    addLog(`トロフィー「${t.name}」を獲得した！（${t.desc}）`);
-    if (at) addText(at.x, at.y - 50 - dy, `トロフィー「${t.name}」獲得！`, '#ffd23f');
+    addLog(T`トロフィー「${t.name}」を獲得した！（${t.desc}）`);
+    if (at) addText(at.x, at.y - 50 - dy, T`トロフィー「${t.name}」獲得！`, '#ffd23f');
   }
-  showToast(`トロフィー「${t.name}」を獲得しました！`, 'good', 5000);
+  showToast(T`トロフィー「${t.name}」を獲得しました！`, 'good', 5000);
   saveGame();
 }
 
 function bossDefeated(e) {
   G.bossDown[e.d.boss] = true;
   playSfx('bossDown');
-  addLog(`${e.d.name}を討ち倒した！（城に戻ると復活します）`);
+  addLog(T`${e.d.name}を討ち倒した！（城に戻ると復活します）`);
   if (!S.bossFirst[e.d.boss]) {
     // 初めて倒したボスごとに、連れ歩けるペットの枠が1つ増える
     S.bossFirst[e.d.boss] = true;
     G.slotUp = petSlots();
-    addLog(`連れ歩けるペットの枠が増えた！（${G.slotUp}匹まで）`);
-    addText(e.x, e.y - 40, 'ペットの枠が増えた！', '#9affb0');
+    addLog(T`連れ歩けるペットの枠が増えた！（${G.slotUp}匹まで）`);
+    addText(e.x, e.y - 40, T('ペットの枠が増えた！'), '#9affb0');
     saveGame();
   }
-  addText(e.x, e.y - 30, `${e.d.name}を討伐！`, '#ffd23f');
+  addText(e.x, e.y - 30, T`${e.d.name}を討伐！`, '#ffd23f');
   gainTrophy(`boss_${e.d.boss}`, e);
   // 破魔・守護に頼らずに魔境の王を倒した
   if (e.d.boss === 'temperate' && !heroWeaponKeyed() && !heroArmorKeyed()) gainTrophy('pureKing', e, 12);
@@ -445,8 +445,8 @@ function bossDefeated(e) {
     drops.push(t11);
     // 破魔・守護を外すための不浄の宝玉も1つ落とす
     drops.push(makeTool('purge', 1));
-    addLog(`${TOOL_DEFS.purge.name}が落ちた！`);
-    addLog(`最強の「魔王」の装備「${t11.name}」が落ちた！`);
+    addLog(T`${TOOL_DEFS.purge.name}が落ちた！`);
+    addLog(T`最強の「魔王」の装備「${t11.name}」が落ちた！`);
   }
   drops.forEach((item, i) => {
     const a = i * Math.PI * 2 / drops.length;
@@ -546,7 +546,7 @@ function switchPattern(to) {
   G.roam = null;
   G.activeRule = -1;
   G.hudDirty = true;
-  addLog(`${patternName(to)}の行動を開始した`);
+  addLog(T`${patternName(to)}の行動を開始した`);
 }
 
 function evalCond(cond) {
@@ -759,7 +759,7 @@ function playerAttack(e) {
   p.swing = 0.22;
   hitEnemy(e);
   if (st.double && !e.dead && Math.random() < st.double) {
-    addText(e.x, e.y - 22, '連撃', '#ffe08a');
+    addText(e.x, e.y - 22, T('連撃'), '#ffe08a');
     hitEnemy(e);
   }
   if (tr.cleave) {
@@ -772,7 +772,7 @@ function playerAttack(e) {
   const frost = Math.floor(G.status.frost);
   if (frost > 0) {
     p.hp -= frost;
-    recordHit('凍傷（攻撃した時の反動）', frost, 'frost');
+    recordHit(T('凍傷（攻撃した時の反動）'), frost, 'frost');
     addText(p.x, p.y - 20, String(frost), STATUS_DEFS.frost.color);
   }
 }
@@ -810,7 +810,7 @@ function hitEnemy(e) {
   if (st.burn) { e.burnCut = e.burnT > 0 ? Math.max(e.burnCut || 0, st.burn) : st.burn; e.burnT = BURN_TIME; }
   if (st.freeze && Math.random() < st.freeze) {
     e.freezeT = Math.max(e.freezeT || 0, e.d.boss ? FREEZE_TIME_BOSS : FREEZE_TIME);
-    addText(e.x, e.y - 22, '凍結', '#9fe8ff');
+    addText(e.x, e.y - 22, T('凍結'), '#9fe8ff');
   }
   if (tr.knockback && !e.d.boss) {
     const dx = wdelta(p.x, e.x), dy = wdelta(p.y, e.y), d = Math.hypot(dx, dy) || 1;
@@ -824,12 +824,12 @@ function damageEnemy(e, dmg, crit, color) {
   // 武器にキーアイテムを合成していないと、魔境の王へのダメージは keyRes 分の1（下限1）
   if (e.d.keyRes && !heroWeaponKeyed()) {
     dmg = Math.max(1, Math.floor(dmg / e.d.keyRes));
-    if (!e.warned) { e.warned = true; addLog(`${e.d.name}には攻撃がほとんど効かない…（武器に${TOOL_DEFS.keyW.name}の合成が必要）`); }
+    if (!e.warned) { e.warned = true; addLog(T`${e.d.name}には攻撃がほとんど効かない…（武器に${TOOL_DEFS.keyW.name}の合成が必要）`); }
   }
   e.hp -= dmg;
   e.flash = 0.12;
   e.chasing = true;
-  addText(e.x, e.y - 14, crit ? `会心！${dmg}` : String(dmg), crit ? '#ffd23f' : (color || '#ffffff'));
+  addText(e.x, e.y - 14, crit ? T`会心！${dmg}` : String(dmg), crit ? '#ffd23f' : (color || '#ffffff'));
   if (e.hp <= 0 && !e.dead && e.d.next) { transformBoss(e); return; }
   if (e.hp <= 0 && !e.dead && G.arena) {
     // アリーナではお金・アイテムは落とさず、仲間にもならない
@@ -845,9 +845,9 @@ function damageEnemy(e, dmg, crit, color) {
     markDefeated(e.idx);
     const gold = Math.max(1, Math.round(3 * Math.pow(1.45, e.lv - 1) * rand(0.8, 1.2) * (e.d.boss ? 40 : 1)));
     G.gold += gold;
-    addText(e.x, e.y - 4, `+${gold}ゴールド`, '#ffd23f');
+    addText(e.x, e.y - 4, T`+${gold}ゴールド`, '#ffd23f');
     G.fx.push({ type: 'puff', x: e.x, y: e.y - 4, t: 0, dur: 0.35 });
-    addLog(`${e.d.name}（Lv${e.lv}）を倒した（+${gold}ゴールド）`);
+    addLog(T`${e.d.name}（Lv${e.lv}）を倒した（+${gold}ゴールド）`);
     if (e.d.boss) bossDefeated(e);
     else if (Math.random() < 0.15 + e.lv * 0.01) {
       G.items.push({ isItem: true, x: e.x, y: e.y, item: randomItem(e.lv, infoAt(e.x, e.y).env), bob: 0, _d: 0 });
@@ -866,7 +866,7 @@ function tryTame(e) {
   // 魔境の王（第2段階）は、第1段階か第2段階のどちらかが仲間になる（第2段階の方がレア）
   let idx = e.idx;
   if (e.d.phase2) {
-    const first = ENEMY_DEFS.findIndex(d => d.next === e.d.name);
+    const first = ENEMY_DEFS.findIndex(d => d.next === e.d.key);
     const cands = [first, e.idx].filter(tameAllowed);
     if (!cands.length) return;
     idx = cands.length === 1 ? cands[0] : (Math.random() < BOSS_TAME_RARE ? e.idx : first);
@@ -877,14 +877,14 @@ function tryTame(e) {
 // 第1段階のHPが尽きると、その場で第2段階に変身してHP全快で再戦する（ゴールドや撃破数は第2段階を倒した時）
 function transformBoss(e) {
   markDefeated(e.idx);
-  const idx = ENEMY_DEFS.findIndex(d => d.name === e.d.next);
+  const idx = ENEMY_DEFS.findIndex(d => d.key === e.d.next);
   const n = makeEnemy(idx, e.x, e.y);
   Object.assign(e, { idx, d: n.d, hp: n.hp, maxHp: n.maxHp, atk: n.atk, edef: n.edef, r: n.r, charge: 0, warned: false, flash: 0.5 });
   e.spT = rand(e.d.special.every[0], e.d.special.every[1]);
   G.fx.push({ type: 'revive', x: e.x, y: e.y - 10, t: 0, dur: 1.0 });
   G.fx.push({ type: 'wave', x: e.x, y: e.y - 6, r: 60, t: 0, dur: 0.8 });
-  addText(e.x, e.y - 12 * e.d.scale - 10, '真の姿を現した！', '#ff5a5a');
-  addLog(`${ENEMY_DEFS[idx].name}が現れた！ HPが全快した`);
+  addText(e.x, e.y - 12 * e.d.scale - 10, T('真の姿を現した！'), '#ff5a5a');
+  addLog(T`${ENEMY_DEFS[idx].name}が現れた！ HPが全快した`);
   playSfx('boss');
 }
 
@@ -927,7 +927,7 @@ function petDown(pet) {
   if (pet.st.abilities.includes('undying') && !pet.undyingUsed) {
     pet.undyingUsed = true;
     pet.hp = Math.round(pet.maxHp * 0.5);
-    addText(pet.x, pet.y - 22, '不屈！', '#ffd23f');
+    addText(pet.x, pet.y - 22, T('不屈！'), '#ffd23f');
     G.fx.push({ type: 'revive', x: pet.x, y: pet.y - 5, t: 0, dur: 0.6 });
     return;
   }
@@ -935,7 +935,7 @@ function petDown(pet) {
   pet.dead = true;
   pet.target = null;
   G.fx.push({ type: 'puff', x: pet.x, y: pet.y - 4, t: 0, dur: 0.35 });
-  addLog(G.arena ? `ペットの${pet.data.name}は倒れた` : `ペットの${pet.data.name}は倒れて城に戻った`);
+  addLog(G.arena ? T`ペットの${pet.data.name}は倒れた` : T`ペットの${pet.data.name}は倒れて城に戻った`);
   G.hudDirty = true;
 }
 
@@ -950,12 +950,12 @@ function tameEnemy(e, idx = e.idx) {
   if (S.pets.length < petSlots()) {
     S.pets.push(pet);
     G.pets.push(spawnPet(pet, e.x, e.y));
-    addText(e.x, e.y - 22, 'ペットになった！', '#9affb0');
-    addLog(`${name}がペットになった！`);
+    addText(e.x, e.y - 22, T('ペットになった！'), '#9affb0');
+    addLog(T`${name}がペットになった！`);
   } else {
     S.ranch.pets.push(pet);
-    addText(e.x, e.y - 22, '牧舎へ送った！', '#9affb0');
-    addLog(`${name}が仲間になり、牧舎へ送られた`);
+    addText(e.x, e.y - 22, T('牧舎へ送った！'), '#9affb0');
+    addLog(T`${name}が仲間になり、牧舎へ送られた`);
   }
   G.hudDirty = true;
   saveGame();
@@ -986,10 +986,10 @@ function updatePet(pet, dt) {
     pet.breezeT -= dt;
     if (pet.breezeT <= 0) {
       pet.breezeT = BREEZE_TIME;
-      if (G.arena) addText(pet.x, pet.y - 20, '癒しの風', '#9affb0');
+      if (G.arena) addText(pet.x, pet.y - 20, T('癒しの風'), '#9affb0');
       else {
         p.hp = Math.min(G.st.maxHp, p.hp + Math.max(1, Math.round(G.st.maxHp * BREEZE_PCT)));
-        addText(p.x, p.y - 20, '癒しの風', '#9affb0');
+        addText(p.x, p.y - 20, T('癒しの風'), '#9affb0');
       }
       for (const o of alivePets()) o.hp = Math.min(o.maxHp, o.hp + Math.max(1, Math.round(o.maxHp * BREEZE_PCT)));
       G.fx.push({ type: 'revive', x: pet.x, y: pet.y - 5, t: 0, dur: 0.5 });
@@ -1060,7 +1060,7 @@ function petHitEffects(pet, e, kind) {
     if (!(e.venomTick > 0)) e.venomTick = 1;
   } else if (kind === 'freeze' && Math.random() < 0.2) {
     e.freezeT = Math.max(e.freezeT || 0, e.d.boss ? FREEZE_TIME_BOSS : FREEZE_TIME);
-    addText(e.x, e.y - 22, '凍結', '#9fe8ff');
+    addText(e.x, e.y - 22, T('凍結'), '#9fe8ff');
   } else if (kind === 'burn') {
     e.burnCut = e.burnT > 0 ? Math.max(e.burnCut || 0, 0.3) : 0.3;
     e.burnT = BURN_TIME;
@@ -1074,7 +1074,7 @@ function petKilled(pet, e) {
   pet.st = petStats(pet.data);
   pet.maxHp = pet.st.maxHp;
   pet.hp += pet.maxHp - before;
-  addText(pet.x, pet.y - 22, `攻撃+${round1(gain.atk)}${gain.spd > 0 ? ` 移動+${petSpeedPct(gain.spd)}%` : ''}`, '#9affb0');
+  addText(pet.x, pet.y - 22, T`攻撃+${round1(gain.atk)}${gain.spd > 0 ? T` 移動+${petSpeedPct(gain.spd)}%` : ''}`, '#9affb0');
   G.hudDirty = true;
 }
 
@@ -1085,7 +1085,7 @@ function petBreath(pet, tgt) {
   const ice = pet.d.effect === 'ice';
   G.fx.push({ type: ice ? 'ice' : 'fire', x: pet.x, y: pet.y - 5, tx: tgt.x, ty: tgt.y - 5, t: 0, dur: 0.22 });
   G.fx.push({ type: 'wave', x: tgt.x, y: tgt.y - 4, r: BREATH_RADIUS, t: 0, dur: 0.4 });
-  addText(pet.x, pet.y - 24, 'ブレス', ice ? '#9fe8ff' : '#ffb04a');
+  addText(pet.x, pet.y - 24, T('ブレス'), ice ? '#9fe8ff' : '#ffb04a');
   for (const e of [...G.enemies]) {
     if (e.dead || wdist(e.x, e.y, tgt.x, tgt.y) - e.r > BREATH_RADIUS) continue;
     damageEnemy(e, Math.max(1, Math.round(calcDmg(pet.st.atk * 1.5, e.edef))), false, '#9affb0');
@@ -1138,7 +1138,7 @@ function enemyAttack(e) {
   const tr = st.trait;
   if (tr.parry && !e.d.ranged && Math.random() < traitVal('parry', tr.parry)) {
     e.lunge = 0.15;
-    addText(p.x, p.y - 16, '受け流し', '#cfe8ff');
+    addText(p.x, p.y - 16, T('受け流し'), '#cfe8ff');
     return;
   }
   let dmg = calcDmg(enemyAtk(e), st.def);
@@ -1152,7 +1152,7 @@ function enemyAttack(e) {
   // 攻撃の種類を持つ敵（魔境の王・真の姿）は、攻撃のたびにどれかを選ぶ
   const atk = e.d.attacks ? weightedChoice(e.d.attacks, a => a.w) : null;
   const effect = atk ? atk.effect || null : e.d.effect || null;
-  const label = `${e.d.name}（Lv${e.lv}）の${atk ? atk.name : ATTACK_NAMES[e.d.name] || '攻撃'}`;
+  const label = T`${e.d.name}（Lv${e.lv}）の${atk ? atk.name : ATTACK_NAMES[e.d.key] || T('攻撃')}`;
   const curRule = S.patterns[G.pattern][G.activeRule];
   playSfx('hurt');
   recordHit(label, dmg, 'enemy', {
@@ -1209,7 +1209,7 @@ function updateStatus(dt) {
     if (s.poison >= 1) {
       const d = Math.floor(s.poison);
       p.hp -= d;
-      recordHit('毒による継続ダメージ', d, 'poison', { from: G.poisoner });
+      recordHit(T('毒による継続ダメージ'), d, 'poison', { from: G.poisoner });
       addText(p.x - 6, p.y - 16, String(d), STATUS_DEFS.poison.color);
       s.poison = Math.max(0, s.poison - Math.max(1, s.poison * 0.15));
     } else {
@@ -1218,7 +1218,7 @@ function updateStatus(dt) {
     if (s.heat >= 1) {
       const d = Math.floor(s.heat);
       p.hp -= d;
-      recordHit('熱中症による継続ダメージ', d, 'heat');
+      recordHit(T('熱中症による継続ダメージ'), d, 'heat');
       addText(p.x + 6, p.y - 16, String(d), STATUS_DEFS.heat.color);
     }
   }
@@ -1250,7 +1250,7 @@ function useTool(n) {
   if (def.use === 'passive') return false;
   consumeTool(n);
   p.toolCd = 1.0;
-  addLog(`${def.name}を使った`);
+  addLog(T`${def.name}を使った`);
   if (def.use === 'potion') {
     const amount = Math.round(st.maxHp * def.amount);
     const before = p.hp;
@@ -1276,9 +1276,9 @@ function handleZeroHp() {
       G.revived = true;
       p.hp = G.st.maxHp;
       G.fx.push({ type: 'revive', x: p.x, y: p.y - 5, t: 0, dur: 0.8 });
-      addText(p.x, p.y - 22, '復活！', '#ffd23f');
+      addText(p.x, p.y - 22, T('復活！'), '#ffd23f');
       playSfx('revive');
-      addLog(`${t.name}が発動！ HP全快で復活した`);
+      addLog(T`${t.name}が発動！ HP全快で復活した`);
       return;
     }
   }
@@ -1305,8 +1305,8 @@ function pickup(it) {
     G.recovered.push(...items.map(x => x.uid));
     S.piles = S.piles.filter(l => l !== it.pile);
     G.pileTaken = true;
-    addLog(`遺失物を回収した（${items.length}個）`);
-    addText(it.x, it.y - 12, '遺失物を回収！', '#ffd23f');
+    addLog(T`遺失物を回収した（${items.length}個）`);
+    addText(it.x, it.y - 12, T('遺失物を回収！'), '#ffd23f');
     playSfx('rare');
   } else if (it.item.kind === 'tool' && TOOL_DEFS[it.item.base].max && ownedToolCount(it.item.base) + it.item.count > TOOL_DEFS[it.item.base].max) {
     // 上限まで持っている道具は、入りきらない分をその場で売却する
@@ -1316,19 +1316,19 @@ function pickup(it) {
     if (room > 0) G.bag.push(Object.assign({}, it.item, { uid: nextUid(), count: room }));
     const price = over * d.price;
     G.gold += price;
-    addLog(`${d.name}は${d.max}個までしか持てないため、${over}個を売却した（+${price}ゴールド）`);
+    addLog(T`${d.name}は${d.max}個までしか持てないため、${over}個を売却した（+${price}ゴールド）`);
     playSfx('coin');
-    addText(it.x, it.y - 12, `売却 +${price}ゴールド`, '#ffd23f');
+    addText(it.x, it.y - 12, T`売却 +${price}ゴールド`, '#ffd23f');
   } else if (autoSells(it.item)) {
     const price = sellPrice(it.item);
     G.gold += price;
     G.autoSold++;
-    addLog(`${itemDisplayName(it.item)}を拾って自動売却した（+${price}ゴールド）`);
+    addLog(T`${itemDisplayName(it.item)}を拾って自動売却した（+${price}ゴールド）`);
     playSfx('coin');
-    addText(it.x, it.y - 12, `売却 +${price}ゴールド`, '#ffd23f');
+    addText(it.x, it.y - 12, T`売却 +${price}ゴールド`, '#ffd23f');
   } else {
     G.bag.push(it.item);
-    addLog(`${itemDisplayName(it.item)}を拾った`);
+    addLog(T`${itemDisplayName(it.item)}を拾った`);
     // エゴ付き・オリハルコン以上・キーアイテムは、特別な音で知らせる
     playSfx(isKeyItem(it.item) || (it.item.kind !== 'tool' && (hasRandomEgo(it.item) || it.item.tier >= 10)) ? 'rare' : 'pickup');
     // キーアイテムを手に入れた時も「遺失物を拾った」を満たした扱いにする（ボスを倒したら持ち帰れるように）
@@ -1846,10 +1846,10 @@ function renderOverlayText(scr, visible) {
   ctx.globalAlpha = 1;
 
   if (G.arena) return;
-  drawEdgeArrow(ctx, scr, CASTLE_X, CASTLE_Y, '城', '#ffffff');
+  drawEdgeArrow(ctx, scr, CASTLE_X, CASTLE_Y, T('城'), '#ffffff');
   // 遺失物が何か所もある時は、一番近いものだけを矢印で示す（すべての場所はミニマップに出る）
   const pile = [...S.piles].sort((a, b) => wdist(G.player.x, G.player.y, a.x, a.y) - wdist(G.player.x, G.player.y, b.x, b.y))[0];
-  if (pile) drawEdgeArrow(ctx, scr, pile.x, pile.y, '遺失物', '#ffd23f');
+  if (pile) drawEdgeArrow(ctx, scr, pile.x, pile.y, T('遺失物'), '#ffd23f');
 }
 
 function drawEdgeArrow(ctx, scr, x, y, label, color) {
@@ -1874,15 +1874,15 @@ function drawEdgeArrow(ctx, scr, x, y, label, color) {
   const steps = Math.round(wdist(G.player.x, G.player.y, x, y) / TILE);
   const tx = ax - Math.cos(a) * 30, ty = ay - Math.sin(a) * 22;
   ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.8)';
-  ctx.strokeText(`${label} ${steps}歩`, tx, ty);
+  ctx.strokeText(T`${label} ${steps}歩`, tx, ty);
   ctx.fillStyle = color;
-  ctx.fillText(`${label} ${steps}歩`, tx, ty);
+  ctx.fillText(T`${label} ${steps}歩`, tx, ty);
 }
 
 // ---------- HUD ----------
 function buildHud() {
   $('#hud').classList.toggle('arena', !!G.arena);
-  $('#giveup').textContent = G.arena ? '退場する' : 'あきらめる';
+  $('#giveup').textContent = G.arena ? T('退場する') : T('あきらめる');
   G.hudDirty = true;
   G.logDirty = true;
   document.querySelectorAll('#hud-controls [data-speed]').forEach(b => {
@@ -1903,15 +1903,15 @@ function updateHud() {
   let envText = '';
   if (env.env) {
     const resisted = env.env === 'cold' ? st.coldRes : st.heatRes;
-    envText = `<span class="env-${env.env}">${env.env === 'cold' ? '寒い場所' : '熱い場所'}${env.sev >= 2 ? '（厳しい）' : ''}</span>` +
-      (resisted ? `<span class="muted">（${env.env === 'cold' ? '防寒' : '耐熱'}で無効）</span>` : '');
+    envText = `<span class="env-${env.env}">${env.env === 'cold' ? T('寒い場所') : T('熱い場所')}${env.sev >= 2 ? T('（厳しい）') : ''}</span>` +
+      (resisted ? T`<span class="muted">（${env.env === 'cold' ? T('防寒') : T('耐熱')}で無効）</span>` : '');
   }
   $('#hud-info').innerHTML =
-    `<div>エリア <b>Lv${G.zoneLv}</b> ${BIOMES[env.biome].name} ${envText}</div>` +
-    `<div>城から ${steps > 2 ? dirName(dx, dy) + 'へ ' : ''}${steps}歩</div>` +
-    `<div>撃破 ${G.kills} ／ 拾った装備 ${bagGearCount()} ／ <span class="gold">${G.gold}ゴールド</span></div>`;
+    T`<div>エリア <b>Lv${G.zoneLv}</b> ${BIOMES[env.biome].name} ${envText}</div>` +
+    T`<div>城から ${steps > 2 ? dirName(dx, dy) + T('へ ') : ''}${steps}歩</div>` +
+    T`<div>撃破 ${G.kills} ／ 拾った装備 ${bagGearCount()} ／ <span class="gold">${G.gold}ゴールド</span></div>`;
   $('#hud-pet').innerHTML = G.pets.map(pet => `<div class="pet-line">♥${escapeHtml(pet.data.name)} ${pet.dead
-    ? '<span class="muted">（倒れて城に戻った）</span>'
+    ? T('<span class="muted">（倒れて城に戻った）</span>')
     : `HP ${Math.max(0, Math.ceil(pet.hp))} / ${pet.maxHp}`}</div>`).join('');
 
   const s = G.status;
@@ -1919,7 +1919,7 @@ function updateHud() {
     .filter(k => s[k] >= 1)
     .map(k => `<span class="chip" style="color:${STATUS_DEFS[k].color}">${STATUS_DEFS[k].name} ${Math.floor(s[k])}</span>`);
   if (Math.abs(G.speedMul - 1) > 0.01) {
-    chips.push(`<span class="chip ${G.speedMul < 1 ? 'slow' : 'fast'}">移動 ${Math.round(G.speedMul * 100)}%</span>`);
+    chips.push(T`<span class="chip ${G.speedMul < 1 ? 'slow' : 'fast'}">移動 ${Math.round(G.speedMul * 100)}%</span>`);
   }
   $('#hud-effects').innerHTML = chips.join('');
 
@@ -1947,7 +1947,7 @@ function updateHud() {
       if (i === G.activeRule) cls.push('active');
       if (issue) cls.push('invalid');
       return `<div class="${cls.join(' ')}"><b>${i + 1}</b>${escapeHtml(condLabel(r.cond))} → ${escapeHtml(actLabel(r.act))}</div>`;
-    }).join('') + (G.activeRule < 0 ? '<div class="hr idle">（実行できるタスクがありません：待機中）</div>' : '');
+    }).join('') + (G.activeRule < 0 ? T('<div class="hr idle">（実行できるタスクがありません：待機中）</div>') : '');
     const box = $('#hud-rules'), cur = box.querySelector('.hr.active');
     if (cur && (cur.offsetTop < box.scrollTop || cur.offsetTop + cur.offsetHeight > box.scrollTop + box.clientHeight)) {
       box.scrollTop = cur.offsetTop - box.clientHeight / 2;
@@ -1957,8 +1957,8 @@ function updateHud() {
     const open = $('#hud').classList.contains('rules-open');
     $('#tb-current').innerHTML = (act
       ? `<b>▶ ${G.activeRule + 1}</b> ${escapeHtml(condLabel(act.cond))} → ${escapeHtml(actLabel(act.act))}`
-      : '<span class="idle">待機中（実行できるタスクがありません）</span>') +
-      `<span class="tb-toggle">${open ? '▼閉じる' : '▲一覧'}</span>`;
+      : T('<span class="idle">待機中（実行できるタスクがありません）</span>')) +
+      `<span class="tb-toggle">${open ? T('▼閉じる') : T('▲一覧')}</span>`;
     $('#tb-chips').innerHTML = `<span class="tb-pat">${patternShort(G.pattern)}</span>` + list.map((r, i) => {
       const cls = ['tb-chip'];
       if (i === G.activeRule) cls.push('active');
@@ -1969,7 +1969,7 @@ function updateHud() {
     chips.scrollLeft = chip ? chip.offsetLeft - chips.offsetLeft - chips.clientWidth / 2 : 0;
 
     $('#hud-tools').innerHTML = S.equip.tools.map((t, i) => t
-      ? `<div class="hslot" title="${escapeHtml(t.name + '：' + TOOL_DEFS[t.base].desc)}"><span class="hn">${i + 1}</span><img src="${iconUrl(t)}"><span class="hc">×${t.count}</span></div>`
+      ? `<div class="hslot" title="${escapeHtml(t.name + T('：') + TOOL_DEFS[t.base].desc)}"><span class="hn">${i + 1}</span><img src="${iconUrl(t)}"><span class="hc">×${t.count}</span></div>`
       : `<div class="hslot empty"><span class="hn">${i + 1}</span></div>`).join('');
   }
   if (G.logDirty) {

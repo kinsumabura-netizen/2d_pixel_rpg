@@ -17,6 +17,7 @@ html, body {
 }
 
 .hidden { display: none !important; }
+.i18n-wait body { visibility: hidden; } /* 表示言語に置き換えるまで隠す（i18n.js） */
 .muted { color: #9a93a8; }
 small { font-size: 0.8em; }
 
@@ -38,6 +39,7 @@ button.danger { background: #7a2f2f; box-shadow: inset -2px -2px 0 #561f1f, inse
 button.small { font-size: 11px; padding: 3px 8px; }
 
 select {
+  max-width: 100%; /* 長い装備名の選択肢で、欄が画面からはみ出さないように */
   font-family: inherit;
   font-size: 13px;
   background: #221f30;
@@ -97,11 +99,11 @@ select {
   align-items: start;
 }
 @media (max-width: 1180px) {
-  .castle-main { grid-template-columns: 1fr 1fr; }
+  .castle-main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   #rules-panel { grid-column: 1 / -1; }
 }
 @media (max-width: 760px) {
-  .castle-main { grid-template-columns: 1fr; }
+  .castle-main { grid-template-columns: minmax(0, 1fr); }
 }
 
 .panel {
@@ -234,7 +236,7 @@ select {
 .pet-row { border-color: #4f9a62; flex-wrap: wrap; }
 /* 説明文が狭くなる時（スマホ・3列表示のPCなど）は、ボタンを説明文の下の段に回して説明文の幅を確保する */
 .pet-row .slot-body { flex: 1 1 180px; }
-.pet-row .inv-btns.wrap { max-width: none; margin-left: auto; }
+.pet-row .inv-btns.wrap { flex: 0 1 auto; max-width: none; margin-left: auto; }
 #pet-info { margin-top: 6px; }
 #ranch .row-buttons { margin-top: 8px; }
 
@@ -463,7 +465,7 @@ button.sell { background: #6b5320; box-shadow: inset -2px -2px 0 #4a3914, inset 
 #tb-current { display: flex; gap: 6px; align-items: baseline; white-space: nowrap; overflow: hidden; }
 #tb-current b { color: #ffd86b; }
 #tb-current .idle { color: #ff9a9a; }
-.tb-toggle { margin-left: auto; padding-left: 8px; color: #a99fbd; flex-shrink: 0; }
+.tb-toggle { margin-left: auto; padding-left: 8px; color: #a99fbd; flex-shrink: 0; position: sticky; right: 0; padding-left: 6px; background: #2b2e3e; }
 #tb-chips { display: flex; gap: 3px; margin-top: 4px; overflow: hidden; }
 #tb-chips > span { flex-shrink: 0; }
 .tb-chip {
@@ -580,3 +582,10 @@ button.big.charging {
   #hud-controls button { padding-left: 2px; padding-right: 2px; min-width: 28px; font-size: 12px; }
   #hud-controls .speed-btn { min-width: 30px; font-size: 14px; }
 }
+
+/* 英語は日本語より文が長いので、ボタンや選択欄を次の行へ折り返して読めるようにする */
+html[lang="en"] .rule-part { flex-wrap: wrap; }
+html[lang="en"] .slot:not(.pet-row), html[lang="en"] .inv-item { flex-wrap: wrap; }
+html[lang="en"] .slot-body { flex: 1 1 180px; }
+html[lang="en"] .inv-btns { margin-left: auto; }
+html[lang="en"] .inv-btns.wrap { max-width: none; }

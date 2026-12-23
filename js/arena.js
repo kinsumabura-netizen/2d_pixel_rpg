@@ -12,9 +12,9 @@ const ARENA_SCALE_FROM = 20; // このウェーブより後は、敵のHP・攻�
 const ARENA_SCALE = 1.12;
 // 最高記録のトロフィー（id は arena_<ウェーブ数>）
 const ARENA_TROPHIES = [
-  { wave: 5, name: 'アリーナの挑戦者' },
-  { wave: 10, name: 'アリーナの覇者' },
-  { wave: 20, name: '伝説の調教師' },
+  { wave: 5, name: T('アリーナの挑戦者') },
+  { wave: 10, name: T('アリーナの覇者') },
+  { wave: 20, name: T('伝説の調教師') },
 ];
 
 // アリーナの円の半径。画面に収まる大きさにする（スマホの縦画面でも全体が見える）
@@ -72,7 +72,7 @@ function startArena() {
   });
   S.arena.plays++;
   saveGame();
-  addLog('ペットアリーナの試合が始まった！');
+  addLog(T('ペットアリーナの試合が始まった！'));
   showField();
   updateArenaHud(); // 状態表示の高さが決まってから円の大きさを決める
   arenaLayout();
@@ -94,8 +94,8 @@ function spawnArenaWave() {
     e.chasing = true;
     G.enemies.push(e);
   }
-  addText(A.cx, A.cy - 30, `ウェーブ ${A.wave}`, '#ffd23f');
-  addLog(`ウェーブ${A.wave}：敵${spec.count}体（Lv${Math.min(...G.enemies.map(e => e.lv))}〜${Math.max(...G.enemies.map(e => e.lv))}）が現れた！`);
+  addText(A.cx, A.cy - 30, T`ウェーブ ${A.wave}`, '#ffd23f');
+  addLog(T`ウェーブ${A.wave}：敵${spec.count}体（Lv${Math.min(...G.enemies.map(e => e.lv))}〜${Math.max(...G.enemies.map(e => e.lv))}）が現れた！`);
   G.hudDirty = true;
 }
 
@@ -108,8 +108,8 @@ function arenaWaveCleared() {
   }
   for (const t of ARENA_TROPHIES) if (A.cleared >= t.wave) gainTrophy(`arena_${t.wave}`, { x: A.cx, y: A.cy });
   for (const pet of alivePets()) pet.hp = Math.min(pet.maxHp, pet.hp + Math.round(pet.maxHp * ARENA_REST_HEAL));
-  addText(A.cx, A.cy - 30, `ウェーブ ${A.wave} 突破！`, '#9affb0');
-  addLog(`ウェーブ${A.wave}を突破した！ペットのHPが少し回復した`);
+  addText(A.cx, A.cy - 30, T`ウェーブ ${A.wave} 突破！`, '#9affb0');
+  addLog(T`ウェーブ${A.wave}を突破した！ペットのHPが少し回復した`);
   A.state = 'rest';
   A.t = ARENA_REST;
   saveGame();
@@ -158,30 +158,30 @@ function arenaTargetFor(pet) {
 function endArena(reason) {
   if (G.ending) return;
   G.ending = { reason, t: 0 };
-  showOverlay(reason === 'lose' ? 'ペットが全員倒れた…' : '観戦をやめて城へ戻る', reason === 'lose');
+  showOverlay(reason === 'lose' ? T('ペットが全員倒れた…') : T('観戦をやめて城へ戻る'), reason === 'lose');
 }
 
 function finishArena() {
   const A = G.arena;
   const r = G.ending.reason;
-  let html = escapeHtml(r === 'lose' ? 'ペットアリーナの試合が終わりました。' : '試合の途中で城へ戻りました。');
-  html += `<br>突破したウェーブ：<b>${A.cleared}</b>（撃破 ${G.kills}体）`;
+  let html = escapeHtml(r === 'lose' ? T('ペットアリーナの試合が終わりました。') : T('試合の途中で城へ戻りました。'));
+  html += T`<br>突破したウェーブ：<b>${A.cleared}</b>（撃破 ${G.kills}体）`;
   html += A.newBest
-    ? `<br><span class="gold">最高記録を更新しました！（ウェーブ${S.arena.best}）</span>`
-    : `<br>最高記録：ウェーブ${S.arena.best}`;
+    ? T`<br><span class="gold">最高記録を更新しました！（ウェーブ${S.arena.best}）</span>`
+    : T`<br>最高記録：ウェーブ${S.arena.best}`;
   // ペットごとの成長（トドメを刺した分だけ育つ）
   for (const b of A.before) {
     const pt = S.pets.find(x => x.uid === b.uid);
     if (!pt) continue;
     const k = pt.kills - b.kills;
-    html += `<br><span class="pet-line">♥${escapeHtml(pt.name)}</span>：` + (k > 0
-      ? `トドメ${k}体 ／ HP+${round1(pt.hp - b.hp)} 攻撃+${round1(pt.atk - b.atk)} 防御+${round1(pt.def - b.def)}`
-      : '<span class="muted">トドメを刺せず、成長しませんでした</span>');
-    if (canEvolve(pt)) html += ' <span class="gold">（進化できます！）</span>';
+    html += T`<br><span class="pet-line">♥${escapeHtml(pt.name)}</span>：` + (k > 0
+      ? T`トドメ${k}体 ／ HP+${round1(pt.hp - b.hp)} 攻撃+${round1(pt.atk - b.atk)} 防御+${round1(pt.def - b.def)}`
+      : T('<span class="muted">トドメを刺せず、成長しませんでした</span>'));
+    if (canEvolve(pt)) html += T(' <span class="gold">（進化できます！）</span>');
   }
   // 連続出撃がONなら、次の試合も自動で始める（「退場する」で自分から戻った時は続けない）
   const again = S.autoSortie && r !== 'leave' && canEnterArena();
-  if (again) html += '<br><small class="muted">連続出撃がONのため、次の試合を自動で始めます（城の中を操作すると止まります）。</small>';
+  if (again) html += T('<br><small class="muted">連続出撃がONのため、次の試合を自動で始めます（城の中を操作すると止まります）。</small>');
   S.message = { type: A.newBest ? 'good' : 'info', html };
   saveGame();
   G = null;
@@ -236,13 +236,13 @@ function updateArenaHud() {
   bar.style.width = (total ? (total - left) / total * 100 : 100) + '%';
   bar.className = '';
   $('#hp-text').textContent = A.state === 'fight'
-    ? `ウェーブ ${A.wave} ／ 残り${left}体`
-    : `次はウェーブ ${A.wave + 1}（${Math.max(0, Math.ceil(A.t))}秒後）`;
+    ? T`ウェーブ ${A.wave} ／ 残り${left}体`
+    : T`次はウェーブ ${A.wave + 1}（${Math.max(0, Math.ceil(A.t))}秒後）`;
   $('#hud-info').innerHTML =
-    '<div><b>ペットアリーナ</b> <span class="muted">（勇者は観戦中）</span></div>' +
-    `<div>突破 ${A.cleared} ／ 最高記録 ${S.arena.best} ／ 撃破 ${G.kills}</div>`;
+    T('<div><b>ペットアリーナ</b> <span class="muted">（勇者は観戦中）</span></div>') +
+    T`<div>突破 ${A.cleared} ／ 最高記録 ${S.arena.best} ／ 撃破 ${G.kills}</div>`;
   $('#hud-pet').innerHTML = G.pets.map(pet => `<div class="pet-line">♥${escapeHtml(pet.data.name)} ${pet.dead
-    ? '<span class="muted">（倒れた）</span>'
+    ? T('<span class="muted">（倒れた）</span>')
     : `HP ${Math.max(0, Math.ceil(pet.hp))} / ${pet.maxHp}`}</div>`).join('');
   if (G.logDirty) {
     G.logDirty = false;
