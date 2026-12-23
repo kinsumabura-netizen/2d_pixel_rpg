@@ -18,7 +18,6 @@
           <button id="sound-btn" class="sub-btn">音：ON</button>
           <input id="sound-vol" type="range" min="0" max="100" step="5" title="音量" aria-label="音量">
         </div>
-        <button id="power-btn" class="sub-btn auto-toggle" title="画面を描く回数を1秒30回に減らして、電池の減りと端末の発熱を抑えます。ゲームの進む速さは変わりません">省電力：OFF</button>
         <button id="trophy-btn" class="sub-btn">トロフィー</button>
         <button id="last-death-btn" class="sub-btn hidden">前回倒れた時の原因とアドバイス</button>
       </div>
@@ -102,7 +101,7 @@
     </main>
 
     <footer class="castle-footer">
-      <button id="auto-sortie" class="sub-btn auto-toggle" title="無事に城へ帰還したら、出撃ボタンのゲージが溜まった後（10秒）に自動で出撃し直します（城の中を操作すると、その回は止まります）。倒れるとOFFになります。武器・防具を装備していない時は、所持品の中で一番強いものを自動で装備します。ペットアリーナの試合が終わった時も、同じように次の試合を自動で始めます（「退場する」で戻った時は続けません）">連続出撃：OFF</button>
+      <button id="auto-sortie" class="sub-btn auto-toggle" title="無事に城へ帰還したら、出撃ボタンのゲージが溜まった後（10秒）に自動で出撃し直します（城の中を操作すると、その回は止まります）。倒れるとOFFになります。武器・防具を装備していない時は、所持品の中で一番強いものを自動で装備します。ペットアリーナの試合が終わった時も、同じように次の試合を自動で始めます（「退場する」で戻った時は続けません）。ONの間は、端末が熱くなるのを抑えるため、画面を描く回数を1秒30回に減らします（ゲームの進む速さは変わりません）">連続出撃：OFF</button>
       <button id="sortie" class="big">城の外へ出撃する</button>
       <button id="auto-synth" class="sub-btn auto-toggle" title="無事に城へ帰還した時、拾ってきた武器・防具を、装備中の武器・防具に自動で合成します（一度でも合成した装備と、取り戻した遺失物は素材にしません。フィルタで、能力の付いた装備も素材から外せます）">自動合成：OFF</button>
       <button id="wipe" class="sub-btn danger small">データ初期化</button>
