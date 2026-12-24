@@ -123,7 +123,7 @@ select {
 .panel.foldable > h2 { display: flex; align-items: baseline; cursor: pointer; user-select: none; }
 .panel.foldable > h2:hover { color: #ffe9a8; }
 .fold-mark { margin-left: auto; padding-left: 8px; font-size: 12px; color: #a99fbd; flex-shrink: 0; }
-.panel.collapsed > :not(h2) { display: none !important; }
+.panel.collapsed > :not(h2):not(.guide-tip) { display: none !important; }
 .panel.collapsed > h2 { margin-bottom: 0; border-bottom: none; padding-bottom: 0; }
 .hint { color: #a99fbd; font-size: 12px; margin: 0 0 10px; line-height: 1.5; }
 
@@ -449,7 +449,7 @@ button.sell { background: #6b5320; box-shadow: inset -2px -2px 0 #4a3914, inset 
 /* 早送りの記号は字間を詰めて1つの記号に見せる */
 #hud-controls .speed-btn { min-width: 40px; font-size: 16px; line-height: 1; letter-spacing: -1px; font-weight: bold; }
 
-#overlay {
+#overlay { text-align: center;
   position: absolute; inset: 0;
   display: grid; place-items: center;
   font-size: 40px; letter-spacing: 4px;
@@ -589,3 +589,42 @@ html[lang="en"] .slot:not(.pet-row), html[lang="en"] .inv-item { flex-wrap: wrap
 html[lang="en"] .slot-body { flex: 1 1 180px; }
 html[lang="en"] .inv-btns { margin-left: auto; }
 html[lang="en"] .inv-btns.wrap { max-width: none; }
+
+/* 出撃中の画面の中央に数秒だけ出す案内 */
+.hud-banner {
+  position: absolute; left: 50%; top: 24%; transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 24px); padding: 10px 20px;
+  background: rgba(27, 24, 38, 0.92); border: 3px solid #ffd86b; color: #ffe9a8;
+  font-size: 22px; line-height: 1.5; text-align: center; white-space: pre-line;
+  animation: hud-banner 5s linear forwards;
+}
+@keyframes hud-banner { 0% { opacity: 0; } 6%, 88% { opacity: 1; } 100% { opacity: 0; } }
+
+/* 最初の冒険：行動タスクは今の1行だけを見せ、押すと一覧を開く */
+#hud.first:not(.rules-open) #hud-rules { display: none; }
+@media (min-width: 761px) {
+  #hud.first:not(.rules-open) #hud-taskbar { display: block; right: 10px; top: 186px; width: 300px; }
+  #hud.first #tb-chips { display: none; }
+}
+@media (max-width: 760px) {
+  .hud-banner { top: 170px; font-size: 17px; padding: 8px 14px; }
+}
+
+/* 初めて城に戻った時：「装備する」→「出撃する」だけを見せる */
+#castle.first-visit .castle-main, #castle.first-visit #goal, #castle.first-visit #message, #castle.first-visit #inv-warn,
+#castle.first-visit #records, #castle.first-visit #trophy-btn, #castle.first-visit #last-death-btn,
+#castle.first-visit .castle-footer .sub-btn { display: none; }
+#first-guide {
+  max-width: 520px; margin: 16px auto; padding: 18px 16px; text-align: center;
+  background: #2a2638; border: 3px solid #ffd86b;
+}
+#first-guide.hidden { display: none; }
+#first-guide h2 { margin: 0 0 10px; font-size: 22px; color: #ffd86b; }
+#first-guide > button { display: block; margin: 14px auto 0; }
+.fg-gear { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px 18px; }
+.fg-hero { width: 64px; height: 64px; image-rendering: pixelated; object-fit: contain; }
+.fg-item { display: flex; align-items: center; gap: 8px; }
+.fg-stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin-top: 12px; }
+.fg-stats .up { color: #7dff8a; }
+.guide-glow { outline: 3px solid #fff3c0; outline-offset: 2px; animation: guide-pulse 1s ease-in-out 5; }
+#sortie:disabled { opacity: 0.4; cursor: default; }

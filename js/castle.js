@@ -31,21 +31,76 @@ function showCastle() {
   renderCastle();
   if (S.castleGuide) {
     delete S.castleGuide;
+    S.firstGuide = 'equip';
     saveGame();
+    renderFirstGuide();
     collapseAllPanels(); // 初めての城は情報が多いので、パネルを全部閉じた状態から始める
-    showInvGuide();
+  }
+  if (S.panelGuide) {
+    showPanelGuide(S.panelGuide);
+    delete S.panelGuide;
+    saveGame();
   }
 }
 
-// 初めて城に戻った時、拾ったアイテムがどこに入るかを「所持品」パネルに印を付けて教える
-function showInvGuide() {
-  hideInvGuide();
-  const panel = $('#inv-panel');
+// 初めて城に戻った時は、「装備する」→「出撃する」の2つのボタンだけを順に見せる。
+// 進み具合は S.firstGuide（'equip' → 'go'）。出撃するか「城のメニューを見る」を押すと終わる
+function renderFirstGuide() {
+  const box = $('#first-guide');
+  if (S.firstGuide === 'equip' && (S.equip.weapon || !S.inv.some(it => it.kind === 'weapon'))) S.firstGuide = 'go';
+  const step = S.firstGuide;
+  $('#castle').classList.toggle('first-visit', !!step);
+  $('#sortie').disabled = step === 'equip';
+  $('#sortie').classList.toggle('guide-glow', step === 'go');
+  box.classList.toggle('hidden', !step);
+  box.innerHTML = '';
+  if (!step) return;
+  const st = computeStats(S.equip);
+  const gear = (step === 'equip' ? ['weapon', 'armor'].map(k => S.inv.filter(it => it.kind === k).sort((a, b) => gearPower(b) - gearPower(a))[0]) : [S.equip.weapon, S.equip.armor]).filter(Boolean);
+  box.appendChild(el('h2', '', step === 'equip' ? T('装備を手に入れた！') : T('強くなった！')));
+  const row = el('div', 'fg-gear');
+  row.innerHTML = `<img class="fg-hero" src="${spriteUrl(playerSprites(armorColorOf(S.equip.armor)).r[0])}" alt="">`
+    + gear.map(it => `<div class="fg-item"><div class="icon-box"><img src="${iconUrl(it)}" alt=""></div><span class="t${it.tier}">${escapeHtml(itemDisplayName(it))}</span></div>`).join('');
+  box.appendChild(row);
+  const after = step === 'equip' ? computeStats({ ...S.equip, weapon: gear.find(it => it.kind === 'weapon') || null, armor: gear.find(it => it.kind === 'armor') || null }) : null;
+  const stat = (name, a, b) => `<div>${name} <b>${round1(a)}</b>${after && round1(b) !== round1(a) ? ` → <b class="up">${round1(b)}</b>` : ''}</div>`;
+  const stats = el('div', 'fg-stats');
+  stats.innerHTML = stat(T('攻撃力'), st.atk, after && after.atk) + stat(T('最大HP'), st.maxHp, after && after.maxHp) + stat(T('防御力'), st.def, after && after.def);
+  box.appendChild(stats);
+  if (step === 'equip') {
+    const b = el('button', 'big guide-glow', T('装備する'));
+    b.id = 'first-equip';
+    b.onclick = () => {
+      autoEquipEmpty();
+      S.firstGuide = 'go';
+      playSfx('rare');
+      saveGame();
+      renderCastle();
+    };
+    box.appendChild(b);
+  } else {
+    box.appendChild(el('p', '', T('もっと遠くへ行って、さらに良い装備を見つけよう！')));
+  }
+  const skip = el('button', 'sub-btn small', T('城のメニューを見る'));
+  skip.onclick = () => { delete S.firstGuide; saveGame(); renderCastle(); };
+  box.appendChild(skip);
+}
+
+// 2回目からの城で、パネルに印を付けて使い方を1つずつ教える
+const PANEL_GUIDES = {
+  'rules-panel': T('ここで勇者の動き方を決められます。見出しを押すと開きます'),
+  'inv-panel': T('拾ったアイテムは、この「所持品」に入ります。見出しを押すと開きます'),
+};
+function showPanelGuide(id) {
+  hidePanelGuide();
+  const panel = $('#' + id);
   panel.classList.add('guide-mark');
-  const tip = el('div', 'guide-tip', T('拾ったアイテムは、この「所持品」に入ります。見出しを押すと開きます'));
-  tip.id = 'inv-guide';
-  tip.onclick = hideInvGuide;
-  panel.before(tip);
+  const tip = el('div', 'guide-tip', PANEL_GUIDES[id]);
+  tip.id = 'panel-guide';
+  tip.onclick = hidePanelGuide;
+  if (id === 'rules-panel') panel.prepend(tip); // 横に並ぶパネルなので、列の数が変わらないように中へ入れる
+  else panel.before(tip);
+  tip.scrollIntoView({ block: 'center' });
 }
 
 // 「所持品」と「フィルタ」のパネルを開いて印を付ける
@@ -84,13 +139,15 @@ function showGearTip() {
     + T('【これから拾う装備】「フィルタ」の「装備の自動売却」を設定すると、弱い装備は拾った時に自動で売却されます。'), openGearPanels, { okLabel: T('所持品とフィルタを開く'), cancelLabel: T('あとで') });
 }
 
-function hideInvGuide() {
-  $('#inv-panel').classList.remove('guide-mark');
-  const tip = $('#inv-guide');
-  if (tip) tip.remove();
+function hidePanelGuide() {
+  const tip = $('#panel-guide');
+  if (!tip) return;
+  tip.remove();
+  for (const id in PANEL_GUIDES) $('#' + id).classList.remove('guide-mark');
 }
 
 function renderCastle() {
+  renderFirstGuide();
   renderGoal();
   renderInvWarn();
   renderAutoToggles();

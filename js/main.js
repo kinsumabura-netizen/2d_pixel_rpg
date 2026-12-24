@@ -93,6 +93,12 @@ function init() {
       }, { okLabel: T('退場する') });
       return;
     }
+    if (G.first) { // 最初の冒険では、途中でやめても拾った物を失わない
+      gameConfirm(T('冒険を切り上げて城に戻りますか？\n拾ったアイテムは持ち帰れます。'), () => {
+        if (G && !G.ending) endSortie('return');
+      }, { okLabel: T('城に戻る') });
+      return;
+    }
     gameConfirm(T('あきらめて城に戻りますか？\n倒れた扱いになり、装備はこの場所に落とし、拾ったアイテムは失われます。'), () => {
       if (G && !G.ending) endSortie('giveup');
     }, { okLabel: T('あきらめる'), danger: true });
@@ -143,7 +149,7 @@ function setupFoldablePanels() {
     h2.onclick = () => {
       apply(!panel.classList.contains('collapsed'));
       saveFoldState();
-      if (id === 'inv-panel') hideInvGuide();
+      if (PANEL_GUIDES[id]) hidePanelGuide();
     };
   }
 }

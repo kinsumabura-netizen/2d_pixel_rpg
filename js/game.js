@@ -155,7 +155,16 @@ function buildSortie(snap) {
   if (!snap) {
     S.message = null;
     if (first) S.castleGuide = true; // 初めて城に戻った時に城の案内を出す
+    delete S.firstGuide;
     S.stats.sorties++;
+  }
+  // 最初の冒険だけの手助け（updateFirstRun・handleZeroHp を参照）。ページを開き直して再開した時も続ける
+  G.first = S.stats.sorties === 1;
+  if (G.first) G.weak = true; // 城の近くでは弱い敵だけが現れる
+  if (first) {
+    // 必ず武器と防具を拾えるように、進む先（東）の道に置いておく
+    G.items.push({ isItem: true, x: sx + 85, y: sy + 6, item: makeWeapon('sword', 1, 1, false), bob: 0, _d: 0 });
+    G.items.push({ isItem: true, x: sx + 330, y: sy - 10, item: makeArmor('leather', 1, 1, false), bob: 3, _d: 0 });
   }
   S.sortie = sortieSnapshot();
   saveGame();
@@ -163,23 +172,45 @@ function buildSortie(snap) {
   for (let i = 0; i < 200 && G.enemies.length < 12; i++) trySpawnEnemy(!snap);
   for (let i = 0; i < 100 && G.items.filter(it => !it.pile).length < 4; i++) trySpawnItem(!snap);
   addLog(snap ? T('前回の続きから冒険を再開した') : T('城を出発した'));
-  if (first) {
-    addLog(T('勇者は「行動タスク」に従って自動で戦い、アイテムを拾います'));
-    addLog(T('HPが減ったり装備を集めたりすると、自動で城へ帰ります'));
-  }
   showField();
+  if (first) showHudBanner(T('勇者は自動で戦います。\nあなたは作戦を決めよう！'));
   // 2回目の出撃までに早送りを一度も使っていなければ、ゲームを止めて早送りボタンを教える
   if (!snap && S.stats.sorties === 2 && !S.usedSpeedUp) showSpeedGuide();
+}
+
+// 最初の冒険：装備がそろったら（遅くとも FIRST_RUN_MAX 秒で）城へ帰り、手に入れた装備をすぐ身につけられるようにする
+const FIRST_RUN_MAX = 45;
+function updateFirstRun() {
+  if (G.ending || G.pattern === 'R' || !enabledRules('R').length) return;
+  const armed = G.bag.some(it => it.kind === 'weapon');
+  if (!(armed && bagGearCount() >= 2 && G.kills >= 3) && G.time < FIRST_RUN_MAX) return;
+  switchPattern('R');
+  showHudBanner(armed ? T('装備が見つかった！\n城に戻って身につけよう') : T('城に戻って準備を整えよう'));
+}
+
+// 出撃中の画面の中央に、短い案内を数秒だけ出す
+function showHudBanner(text) {
+  hideHudBanner();
+  const b = el('div', 'hud-banner', text);
+  b.id = 'hud-banner';
+  b.onanimationend = () => b.remove();
+  $('#hud').appendChild(b);
+}
+
+function hideHudBanner() {
+  const b = $('#hud-banner');
+  if (b) b.remove();
 }
 
 function endSortie(reason) {
   if (G.ending) return;
   G.ending = { reason, t: 0 };
+  hideHudBanner();
   playSfx(reason === 'death' || reason === 'giveup' ? 'death' : 'home');
   G.deathX = G.player.x;
   G.deathY = G.player.y;
   const text = { return: T('城に帰還した！'), scroll: T('帰還の巻物で城へ戻った！'), death: T('力尽きた…'), giveup: T('あきらめて城へ戻る…') }[reason];
-  showOverlay(text, reason === 'death' || reason === 'giveup');
+  showOverlay(G.fled ? T('危ないところで城へ逃げ帰った！') : text, reason === 'death' || reason === 'giveup');
 }
 
 function finishSortie() {
@@ -193,6 +224,8 @@ function finishSortie() {
   if (r === 'return' || r === 'scroll') {
     type = 'good';
     S.stats.returns++;
+    // 最初の冒険で武器を拾えずに戻った時は、1本渡す（次の「武器を装備しよう」が必ずできるように）
+    if (G.first && !G.bag.some(it => it.kind === 'weapon')) G.bag.push(makeWeapon('sword', 1, 1, false));
     for (const it of G.bag) addToInventory(it);
     S.gold += G.gold;
     refillPotion();
@@ -247,8 +280,9 @@ function finishSortie() {
   if (G.slotUp) html += T`<br><span class="pet-line">連れ歩けるペットの枠が増えました（${G.slotUp}匹まで）</span>`;
   if (G.tamed.length) html += T`<br>仲間になったペット：<span class="pet-line">${G.tamed.map(escapeHtml).join(T('、'))}</span>`;
   html += T`<br><small>撃破 ${G.kills}体 ／ 最深 Lv${G.maxLv}</small>`;
-  // 初回は自動で出撃したので、帰ってきた城で何ができるかをここで紹介する
-  if (S.stats.sorties === 1) html += '<br><br>' + escapeHtml(castleIntroText());
+  // 城でできることは、1回に1つずつ紹介する（1回目は装備：renderFirstGuide）
+  if (S.stats.sorties === 2) S.panelGuide = 'rules-panel';
+  if (S.stats.sorties === 3) S.panelGuide = 'inv-panel';
   if (G.tamed.length && !S.ranchUnlocked) {
     S.ranchUnlocked = true;
     S.ranchIntro = true;
@@ -477,6 +511,7 @@ function update(dt) {
   updateBosses();
   updatePlayer(dt);
   if (G.ending) return;
+  if (G.first) updateFirstRun();
   updatePets(dt);
   updateEnemies(dt);
   updateStatus(dt);
@@ -1282,6 +1317,13 @@ function handleZeroHp() {
       return;
     }
   }
+  // 最初の冒険では倒れない。拾った物を持ったまま城へ逃げ帰る
+  if (G.first) {
+    p.hp = 1;
+    G.fled = true;
+    endSortie('return');
+    return;
+  }
   p.hp = 0;
   G.deathReport = buildDeathReport();
   endSortie('death');
@@ -1882,6 +1924,9 @@ function drawEdgeArrow(ctx, scr, x, y, label, color) {
 // ---------- HUD ----------
 function buildHud() {
   $('#hud').classList.toggle('arena', !!G.arena);
+  $('#hud').classList.toggle('first', !!G.first); // 最初の冒険では行動タスクの一覧をたたんでおく
+  if (G.first) $('#hud').classList.remove('rules-open');
+  hideHudBanner();
   $('#giveup').textContent = G.arena ? T('退場する') : T('あきらめる');
   G.hudDirty = true;
   G.logDirty = true;
