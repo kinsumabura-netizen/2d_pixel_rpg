@@ -181,10 +181,14 @@ function buildSortie(snap) {
 // 最初の冒険：装備がそろったら（遅くとも FIRST_RUN_MAX 秒で）城へ帰り、手に入れた装備をすぐ身につけられるようにする
 const FIRST_RUN_MAX = 45;
 function updateFirstRun() {
-  if (G.ending || G.pattern === 'R' || !enabledRules('R').length) return;
+  if (G.ending || G.homeTold) return;
   const armed = G.bag.some(it => it.kind === 'weapon');
-  if (!(armed && bagGearCount() >= 2 && G.kills >= 3) && G.time < FIRST_RUN_MAX) return;
-  switchPattern('R');
+  if (G.pattern !== 'R') { // HPが減った時などは、行動タスクの方で先に帰り始めている
+    if (!enabledRules('R').length) return;
+    if (!(armed && bagGearCount() >= 2 && G.kills >= 3) && G.time < FIRST_RUN_MAX) return;
+    switchPattern('R');
+  }
+  G.homeTold = true;
   showHudBanner(armed ? T('装備が見つかった！\n城に戻って身につけよう') : T('城に戻って準備を整えよう'));
 }
 
